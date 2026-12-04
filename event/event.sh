@@ -26,12 +26,12 @@ print_cheatsheet() {
     echo "=================================================================="
     echo " EVENT READY - give participants this:"
     echo "=================================================================="
+    echo " Challenge board (start here):  http://${ip}:8000"
     echo " Web portal + stego downloads:  http://${ip}:5000"
     echo " Network Recon target:          ${ip}"
-    echo "   ports: 2121, 9200 (decoys), 7331, 2100, 4444, 8080"
+    echo "   ports: 2121, 9200, 7331, 2100, 4444, 8080"
     echo ""
-    echo " Full challenge descriptions + hints: ctfd-import/challenges.yml"
-    echo " (import into CTFd before the event - see README.md)"
+    echo " Challenge text and hints come from ctfd-import/challenges.yml"
     echo "=================================================================="
     echo ""
 }
@@ -40,7 +40,7 @@ up() {
     start_podman_socket_if_needed
     echo "==> Building and starting containers..."
     docker compose up -d --build
-    echo "==> Running self-test (18 flags across 3 rounds)..."
+    echo "==> Running self-test (17 flags across 3 rounds)..."
     if python3 selftest.py; then
         print_cheatsheet
     else

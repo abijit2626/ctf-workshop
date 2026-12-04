@@ -9,6 +9,13 @@ services:
       - "4444:4444"
       - "8080:8080"
 
+  board:
+    build: ./board
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./ctfd-import:/data:ro
+
   webapp:
     build: ./webapp
     ports:

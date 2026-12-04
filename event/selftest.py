@@ -1,5 +1,5 @@
 """
-Automated end-to-end check for all 18 challenge flags across all 3 rounds.
+Automated end-to-end check for all 17 challenge flags across all 3 rounds.
 Run after `./event.sh up`. Exits non-zero if anything is broken.
 """
 import socket
@@ -25,7 +25,7 @@ EXPECTED = {
     "web_ch4": "flag{1nsp3ct_th3_dom}",
     "web_ch5": "flag{c00k13_j4r_s3cr3ts}",
     "web_ch6": "flag{r0l3_fl1p_pr1v_3sc}",
-    "web_ch7": "flag{1d0r_us3r_103_pwn3d}",
+    "web_ch7": "flag{1d0r_m4n4g3r_pwn3d}",
     "web_ch8": "flag{sql1_1s_n3v3r_s4f3}",
     "web_ch9": "flag{xss_st34ls_c00k13s}",
     # Steganography
@@ -33,7 +33,6 @@ EXPECTED = {
     "stego_exif": "flag{ex1f_d4t4_l34ks}",
     "stego_ext_mismatch": "flag{n0t_4_txt_f1l3}",
     "stego_lsb": "flag{ls8_ls_my_f4v0r1t3}",
-    "stego_qr": "flag{qr_c0d3_sc4n_m3}",
 }
 
 results = []
@@ -124,6 +123,7 @@ def http_over_socket(port, host_header):
 def main():
     print("=== Waiting for services ===")
     check("webapp reachable", wait_for_web())
+    check("board port reachable", wait_for_port(8000))
     for port in (2121, 9200, 7331, 2100, 4444, 8080):
         check(f"recon port {port} reachable", wait_for_port(port))
 
@@ -133,6 +133,11 @@ def main():
 
     ftp = raw_tcp_exchange(2100, ["USER anonymous\r\n", "PASS x\r\n", "RETR flag.txt\r\n"])
     check("anonymous FTP flag", EXPECTED["recon_anon_ftp"] in ftp)
+
+    check("host-header clue on port 9200", "internal.tinkercorp.lab" in raw_tcp_exchange(9200, []))
+
+    notes = raw_tcp_exchange(2100, ["USER anonymous\r\n", "PASS x\r\n", "RETR notes.txt\r\n"])
+    check("secret phrase clue in notes.txt", "T1BFTiBTRVNBTUU=" in notes)
 
     secret = raw_tcp_exchange(4444, ["OPEN SESAME\n"])
     check("secret command flag", EXPECTED["recon_secret_cmd"] in secret)
@@ -172,7 +177,8 @@ def main():
 
     ch7_own, _ = http_get("/ch7/profile?user_id=104")
     check("ch7 own profile has no flag", EXPECTED["web_ch7"] not in ch7_own)
-    ch7_idor, _ = http_get("/ch7/profile?user_id=103")
+    ch7_idor, _ = http_get("/ch7/profile?user_id=87")
+    check("ch7 profile mentions manager", "#87" in ch7_own)
     check("ch7 IDOR flag", EXPECTED["web_ch7"] in ch7_idor)
 
     fail_page = http_post("/login", {"username": "admin", "password": "wrong"})
@@ -191,7 +197,6 @@ def main():
         "stego_exif": "02_exif.jpg",
         "stego_ext_mismatch": "03_vacation_photo.txt",
         "stego_lsb": "04_lsb.png",
-        "stego_qr": "05_team_offsite.png",
     }
     downloaded = {}
     for key, fname in stego_files.items():
@@ -202,6 +207,9 @@ def main():
             check(f"{fname} downloadable via portal", len(data) > 0, f"{len(data)} bytes")
         except Exception as e:
             check(f"{fname} downloadable via portal", False, str(e))
+
+    starter, _ = http_get("/static/challenges/lsb_starter.py")
+    check("LSB starter script downloadable", "____" in starter)
 
     if "stego_strings" in downloaded:
         text = downloaded["stego_strings"].decode(errors="replace")
@@ -228,18 +236,20 @@ def main():
         ).stdout.strip()
         check("LSB decode matches flag", out == EXPECTED["stego_lsb"], out)
 
-    if "stego_qr" in downloaded:
-        tmp = "/tmp/_selftest_qr.png"
-        with open(tmp, "wb") as f:
-            f.write(downloaded["stego_qr"])
-        try:
-            from pyzbar import pyzbar
-            from PIL import Image
-            decoded = pyzbar.decode(Image.open(tmp))
-            texts = [d.data.decode() for d in decoded]
-            check("QR code decodes to flag", EXPECTED["stego_qr"] in texts, str(texts))
-        except ImportError:
-            print("[SKIP] QR decode check - pyzbar not installed on this machine (fine, participants use their phone)")
+    print("\n=== Challenge board ===")
+    try:
+        with urllib.request.urlopen("http://localhost:8000/", timeout=5) as r:
+            board = r.read().decode()
+        check("board lists all 17 challenges", board.count('class="card"') == 17)
+        req = urllib.request.Request(
+            "http://localhost:8000/challenge/1/submit",
+            data=('{"flag": "%s"}' % EXPECTED["recon_diagnostics"]).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        with urllib.request.urlopen(req, timeout=5) as r:
+            check("board accepts a correct flag", b"true" in r.read())
+    except Exception as e:
+        check("board reachable", False, str(e))
 
     print("\n=== Summary ===")
     failed = [name for name, ok, _ in results if not ok]

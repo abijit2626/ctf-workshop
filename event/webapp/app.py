@@ -25,7 +25,7 @@ FLAGS = {
     "ch4": "flag{1nsp3ct_th3_dom}",
     "ch5": "flag{c00k13_j4r_s3cr3ts}",
     "ch6": "flag{r0l3_fl1p_pr1v_3sc}",
-    "ch7": "flag{1d0r_us3r_103_pwn3d}",
+    "ch7": "flag{1d0r_m4n4g3r_pwn3d}",
     "ch8": "flag{sql1_1s_n3v3r_s4f3}",
     "ch9": "flag{xss_st34ls_c00k13s}",
 }
@@ -58,8 +58,8 @@ def close_db(exc):
 
 # Fake "profile" data for the IDOR challenge (ch7).
 PROFILES = {
-    103: {"username": "admin", "note": "Executive dashboard access.", "secret": FLAGS["ch7"]},
-    104: {"username": "guest_dana", "note": "Standard employee account.", "secret": None},
+    87: {"username": "manager_ravi", "note": "Private note: executive dashboard code below.", "secret": FLAGS["ch7"]},
+    104: {"username": "guest_dana", "note": "Standard employee account.", "secret": None, "manager": 87},
 }
 
 

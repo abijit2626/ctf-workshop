@@ -24,13 +24,19 @@ FLAG_SECRET_CMD = "flag{s3nd_th3_r1ght_str1ng}"
 FLAG_HOST_HEADER = "flag{h0st_h34d3r_l34k}"
 
 SECRET_PHRASE = "OPEN SESAME"
+# Clue for the secret phrase challenge, left on the anonymous file server.
+FTP_NOTES = (
+    "Note to self: the door on port 4444 wants the phrase Ali Baba used.\r\n"
+    "Wrote it down so I don't forget (encoded, so it's \"safe\"):\r\n"
+    "T1BFTiBTRVNBTUU=\r\n"
+)
 TRUSTED_HOSTNAME = "internal.tinkercorp.lab"
 
 # --- Simple decoy banners (connect, get text, connection closes) ---------
 
 DECOY_BANNERS = {
     2121: b"220 TinkerCorp FTP Server (ProFTPD 1.3.5) ready.\r\n",
-    9200: b'{"name":"tinkercorp-node-1","cluster_name":"tinkercorp","version":{"number":"7.9.3"}}\n',
+    9200: b'{"name":"tinkercorp-node-1","cluster_name":"tinkercorp","version":{"number":"7.9.3"},"internal_dashboard":"internal.tinkercorp.lab:8080 (Host header required)"}\n',
     7331: (
         b"=== TinkerCorp Internal Diagnostics Port ===\n"
         b"status: ok\n"
@@ -82,6 +88,7 @@ class AnonFTPHandler(socketserver.StreamRequestHandler):
                         continue
                     self.wfile.write(b"150 Here comes the directory listing.\r\n")
                     self.wfile.write(b"-rw-r--r-- 1 ftp ftp 40 Jan 01 00:00 flag.txt\r\n")
+                    self.wfile.write(f"-rw-r--r-- 1 ftp ftp {len(FTP_NOTES)} Jan 01 00:00 notes.txt\r\n".encode())
                     self.wfile.write(b"226 Directory send OK.\r\n")
                 elif upper.startswith("RETR"):
                     if not logged_in:
@@ -92,6 +99,10 @@ class AnonFTPHandler(socketserver.StreamRequestHandler):
                     if filename.lower() == "flag.txt":
                         self.wfile.write(b"150 Opening data connection for flag.txt.\r\n")
                         self.wfile.write((FLAG_ANON_FTP + "\r\n").encode())
+                        self.wfile.write(b"226 Transfer complete.\r\n")
+                    elif filename.lower() == "notes.txt":
+                        self.wfile.write(b"150 Opening data connection for notes.txt.\r\n")
+                        self.wfile.write(FTP_NOTES.encode())
                         self.wfile.write(b"226 Transfer complete.\r\n")
                     else:
                         self.wfile.write(b"550 Failed to open file.\r\n")

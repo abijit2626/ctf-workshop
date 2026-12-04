@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Challenges{% endblock %} · TinkerHub CTF</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header>
+    <a href="/" class="brand">TinkerHub CTF</a>
+    <span id="progress"></span>
+  </header>
+  <main>{% block main %}{% endblock %}</main>
+  <script src="/static/board.js"></script>
+</body>
+</html>
