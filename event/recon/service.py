@@ -24,13 +24,21 @@ FLAG_SECRET_CMD = "flag{s3nd_th3_r1ght_str1ng}"
 FLAG_HOST_HEADER = "flag{h0st_h34d3r_l34k}"
 
 SECRET_PHRASE = "OPEN SESAME"
+MAX_LINE_BYTES = 4096
+MAX_HTTP_HEADERS = 64
+# Clue for the secret phrase challenge, left on the anonymous file server.
+FTP_NOTES = (
+    "Note to self: the door on port 4444 wants the phrase Ali Baba used.\r\n"
+    "Wrote it down so I don't forget (encoded, so it's \"safe\"):\r\n"
+    "T1BFTiBTRVNBTUU=\r\n"
+)
 TRUSTED_HOSTNAME = "internal.tinkercorp.lab"
 
 # --- Simple decoy banners (connect, get text, connection closes) ---------
 
 DECOY_BANNERS = {
     2121: b"220 TinkerCorp FTP Server (ProFTPD 1.3.5) ready.\r\n",
-    9200: b'{"name":"tinkercorp-node-1","cluster_name":"tinkercorp","version":{"number":"7.9.3"}}\n',
+    9200: b'{"name":"tinkercorp-node-1","cluster_name":"tinkercorp","version":{"number":"7.9.3"},"internal_dashboard":"internal.tinkercorp.lab:8080 (Host header required)"}\n',
     7331: (
         b"=== TinkerCorp Internal Diagnostics Port ===\n"
         b"status: ok\n"
@@ -43,6 +51,7 @@ DECOY_BANNERS = {
 
 class DecoyBannerHandler(socketserver.BaseRequestHandler):
     def handle(self):
+        self.request.settimeout(5)
         banner = DECOY_BANNERS.get(self.server.server_address[1], b"")
         try:
             self.request.sendall(banner)
@@ -58,11 +67,13 @@ class DecoyBannerHandler(socketserver.BaseRequestHandler):
 
 class AnonFTPHandler(socketserver.StreamRequestHandler):
     def handle(self):
-        self.wfile.write(b"220 TinkerCorp FTP Server (chal-ftp) ready.\r\n")
+        self.request.settimeout(30)
+        user_ok = False
         logged_in = False
         try:
+            self.wfile.write(b"220 TinkerCorp FTP Server (chal-ftp) ready.\r\n")
             while True:
-                line = self.rfile.readline()
+                line = self.rfile.readline(MAX_LINE_BYTES)
                 if not line:
                     return
                 cmd = line.decode(errors="replace").strip()
@@ -70,18 +81,25 @@ class AnonFTPHandler(socketserver.StreamRequestHandler):
                 if upper.startswith("USER"):
                     parts = cmd.split(maxsplit=1)
                     if len(parts) == 2 and parts[1].strip().lower() == "anonymous":
+                        user_ok = True
                         self.wfile.write(b"331 Please specify the password.\r\n")
                     else:
+                        user_ok = False
+                        logged_in = False
                         self.wfile.write(b"530 Login incorrect.\r\n")
                 elif upper.startswith("PASS"):
-                    logged_in = True
-                    self.wfile.write(b"230 Login successful.\r\n")
+                    if user_ok:
+                        logged_in = True
+                        self.wfile.write(b"230 Login successful.\r\n")
+                    else:
+                        self.wfile.write(b"503 Login with USER first.\r\n")
                 elif upper.startswith("LIST"):
                     if not logged_in:
                         self.wfile.write(b"530 Please login with USER and PASS.\r\n")
                         continue
                     self.wfile.write(b"150 Here comes the directory listing.\r\n")
                     self.wfile.write(b"-rw-r--r-- 1 ftp ftp 40 Jan 01 00:00 flag.txt\r\n")
+                    self.wfile.write(f"-rw-r--r-- 1 ftp ftp {len(FTP_NOTES)} Jan 01 00:00 notes.txt\r\n".encode())
                     self.wfile.write(b"226 Directory send OK.\r\n")
                 elif upper.startswith("RETR"):
                     if not logged_in:
@@ -92,6 +110,10 @@ class AnonFTPHandler(socketserver.StreamRequestHandler):
                     if filename.lower() == "flag.txt":
                         self.wfile.write(b"150 Opening data connection for flag.txt.\r\n")
                         self.wfile.write((FLAG_ANON_FTP + "\r\n").encode())
+                        self.wfile.write(b"226 Transfer complete.\r\n")
+                    elif filename.lower() == "notes.txt":
+                        self.wfile.write(b"150 Opening data connection for notes.txt.\r\n")
+                        self.wfile.write(FTP_NOTES.encode())
                         self.wfile.write(b"226 Transfer complete.\r\n")
                     else:
                         self.wfile.write(b"550 Failed to open file.\r\n")
@@ -108,27 +130,29 @@ class AnonFTPHandler(socketserver.StreamRequestHandler):
 
 class SecretCommandHandler(socketserver.StreamRequestHandler):
     def handle(self):
-        self.wfile.write(b"Enter the access phrase: ")
+        self.request.settimeout(30)
         try:
-            line = self.rfile.readline()
+            self.wfile.write(b"Enter the access phrase: ")
+            line = self.rfile.readline(MAX_LINE_BYTES)
+            phrase = line.decode(errors="replace").strip()
+            if phrase == SECRET_PHRASE:
+                self.wfile.write((FLAG_SECRET_CMD + "\n").encode())
+            else:
+                self.wfile.write(b"Access denied.\n")
         except OSError:
             return
-        phrase = line.decode(errors="replace").strip()
-        if phrase == SECRET_PHRASE:
-            self.wfile.write((FLAG_SECRET_CMD + "\n").encode())
-        else:
-            self.wfile.write(b"Access denied.\n")
 
 
 # --- Challenge (stretch): HTTP Host-header leak (port 8080) ---------------
 
 class HostHeaderHandler(socketserver.StreamRequestHandler):
     def handle(self):
+        self.request.settimeout(30)
         try:
-            request_line = self.rfile.readline().decode(errors="replace")
+            request_line = self.rfile.readline(MAX_LINE_BYTES).decode(errors="replace")
             headers = {}
-            while True:
-                header_line = self.rfile.readline().decode(errors="replace")
+            for _ in range(MAX_HTTP_HEADERS):
+                header_line = self.rfile.readline(MAX_LINE_BYTES).decode(errors="replace")
                 if header_line in ("\r\n", "\n", ""):
                     break
                 if ":" in header_line:
@@ -160,6 +184,7 @@ class HostHeaderHandler(socketserver.StreamRequestHandler):
 class ThreadingTCPServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
     allow_reuse_address = True
     daemon_threads = True
+    request_queue_size = 128
 
 
 PORT_HANDLERS = {

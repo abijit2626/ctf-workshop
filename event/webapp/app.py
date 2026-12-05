@@ -7,7 +7,7 @@ ch3 : HTML comment              - flag inside <!-- -->
 ch4 : inspect element           - flag injected into DOM after load, display:none
 ch5 : cookie viewing            - flag stored directly in a cookie value
 ch6 : cookie tampering          - role=user -> role=admin unlocks the flag
-ch7 : IDOR                      - user_id=104 -> 103 returns someone else's flag
+ch7 : IDOR                      - user_id=104 -> 87 returns someone else's flag
 ch8 : SQL injection login       - ' OR '1'='1' -- style bypass
 ch9 : reflected XSS             - injected script reads a flag out of a cookie
 
@@ -25,7 +25,7 @@ FLAGS = {
     "ch4": "flag{1nsp3ct_th3_dom}",
     "ch5": "flag{c00k13_j4r_s3cr3ts}",
     "ch6": "flag{r0l3_fl1p_pr1v_3sc}",
-    "ch7": "flag{1d0r_us3r_103_pwn3d}",
+    "ch7": "flag{1d0r_m4n4g3r_pwn3d}",
     "ch8": "flag{sql1_1s_n3v3r_s4f3}",
     "ch9": "flag{xss_st34ls_c00k13s}",
 }
@@ -37,6 +37,7 @@ _keepalive = sqlite3.connect(DB_PATH, uri=True)  # keeps the in-memory db alive 
 def get_db():
     if "db" not in g:
         g.db = sqlite3.connect(DB_PATH, uri=True)
+        g.db.execute("PRAGMA query_only = ON")
     return g.db
 
 
@@ -49,6 +50,9 @@ def init_db():
     conn.close()
 
 
+init_db()
+
+
 @app.teardown_appcontext
 def close_db(exc):
     db = g.pop("db", None)
@@ -58,8 +62,8 @@ def close_db(exc):
 
 # Fake "profile" data for the IDOR challenge (ch7).
 PROFILES = {
-    103: {"username": "admin", "note": "Executive dashboard access.", "secret": FLAGS["ch7"]},
-    104: {"username": "guest_dana", "note": "Standard employee account.", "secret": None},
+    87: {"username": "manager_ravi", "note": "Private note: executive dashboard code below.", "secret": FLAGS["ch7"]},
+    104: {"username": "guest_dana", "note": "Standard employee account.", "secret": None, "manager": 87},
 }
 
 
@@ -166,7 +170,7 @@ def login():
             row = None
         if row:
             success_flag = FLAGS["ch8"]
-        else:
+        elif not error:
             error = "Invalid username or password."
     return render_template("login.html", error=error, flag=success_flag)
 
@@ -182,5 +186,4 @@ def ch9():
 
 
 if __name__ == "__main__":
-    init_db()
     app.run(host="0.0.0.0", port=5000, debug=False)

@@ -12,39 +12,43 @@ Steganography. Fully offline at runtime, Dockerized, self-testing.
 Full challenge list, descriptions, point values, flags, and tiered hints are
 in `ctfd-import/challenges.yml`. Organizer solve-steps are in `ANSWERS.md`.
 
-## Quick start (one command)
+## Quick start
+
+1. **Once while online** (before entering the offline lab), pull CTFd/MariaDB/Redis and build the challenge images (also install PyYAML on the host if not present: `pip install pyyaml` or `sudo apt install python3-yaml`):
+
+```bash
+cd event
+./event.sh prepare
+```
+
+2. **On event day (works offline):**
 
 ```bash
 cd event
 ./event.sh up
 ```
 
-This builds both containers, starts them, runs an automated test of **all
-18 flags** (recon banners/protocols, every web bug, every stego file), and
-prints the exact IP/ports to give participants - auto-detected from the
-host's network route. If anything fails, it says so and refuses to print
-"ready", so you never run the event on something broken.
+This generates `event/.env` secrets (if missing), starts all 7 services (`ctfd`, `db`, `cache`, `webapp`, `recon`, `shell-launcher`, `shell-spawner`), runs automated checks across **all 18 flags**, prompts you for the CTFd admin password (and optional test `player` password), imports all 18 challenges + files with `<SERVER_IP>` filled in, and prints the exact IP/ports to give participants.
 
 Other commands:
 ```bash
 ./event.sh status   # reprint the cheat sheet / show container state
-./event.sh test       # rerun just the self-test
-./event.sh reset      # down + up, back to a clean state
-./event.sh down        # stop everything
+./event.sh test     # rerun just the self-test
+./event.sh reset    # restart recon + webapp cleanly (preserves CTFd scores)
+./event.sh down     # stop containers (keeps CTFd database volume)
+./event.sh wipe     # delete ALL CTFd scores/accounts/uploads and .env
 ```
 
-## Putting it on the lab network
+## Putting it on the lab network (45+ participants)
 
-1. Get the host laptop and all participant devices on the same network
-   (existing lab router/switch, or turn the host laptop into a WiFi hotspot).
-2. Open the firewall for ports `5000, 2121, 9200, 7331, 2100, 4444, 8080`:
-   - Linux (ufw): `sudo ufw allow 5000/tcp 2121/tcp 9200/tcp 7331/tcp 2100/tcp 4444/tcp 8080/tcp`
+1. Connect the host laptop via **wired Ethernet** to the college lab switch/router (or an enterprise WiFi AP with **client isolation disabled**). Avoid Windows/phone/laptop WiFi hotspots — they cap clients (~8–15) and stall under 45 simultaneous `nmap` scans.
+2. Open the firewall for all 9 ports (`8000, 5000, 7681, 2121, 9200, 7331, 2100, 4444, 8080`):
+   - Linux (ufw): `sudo ufw allow 8000/tcp 5000/tcp 7681/tcp 2121/tcp 9200/tcp 7331/tcp 2100/tcp 4444/tcp 8080/tcp`
    - Windows: Defender Firewall -> Advanced Settings -> Inbound Rules -> New
-     Rule -> Port -> enter the port list -> Allow
+     Rule -> Port -> enter `8000,5000,7681,2121,9200,7331,2100,4444,8080` -> Allow
    - macOS: System Settings -> Network -> Firewall -> Options -> allow
      incoming, or disable for the exercise (isolated network, low risk)
-3. Run `./event.sh up` - the cheat sheet it prints already has the correct
-   LAN IP, not `localhost`.
+3. Run `./event.sh up` - if the host IP changed since rehearsal, `import_ctfd.py` automatically patches every challenge description with the new LAN IP without wiping accounts or scores.
 
 **Design note on Round 1:** all recon challenges live on one target host
 (many ports), not multiple container IPs simulating a ping-sweep across
@@ -55,52 +59,54 @@ IPs would need a macvlan network, which is fragile on WiFi adapters. A
 single host with several ports is portable everywhere and teaches the same
 skills (port scanning, banner grabbing, protocol interaction).
 
-## Setting up CTFd
+## How CTFd setup & import works
 
-`ctfd-import/challenges.yml` is a structured reference (title, category,
-description, point value, flag, and 2-3 tiered hints with costs) for every
-challenge - not a native CTFd export/import zip. That internal export
-format is version-specific, and shipping a wrong one can silently fail to
-import, so the safer path with only 18 challenges is:
+CTFd (`ctfd/ctfd:latest`) runs inside `docker-compose.yml` backed by MariaDB (`db`) and Redis (`cache`) with 4 Gunicorn workers so 45+ concurrent registrations and submissions stay fast.
 
-1. Stand up CTFd (`docker run` or their own docker-compose - see
-   [CTFd's install docs](https://docs.ctfd.io/) offline-cached if needed).
-2. In CTFd admin: Challenges -> create one per entry in `challenges.yml`,
-   using it as your source of truth (category, description, points, flag,
-   hints + hint costs). Budget 60-90 minutes for all 18.
-3. In each description, replace `<SERVER_IP>` with the actual LAN IP
-   `./event.sh up` prints on event day (it may differ from any IP used
-   during testing).
+`ctfd-import/challenges.yml` is the single source of truth for all 18 challenges. `ctfd-import/import_ctfd.py` runs automatically during `./event.sh up` (or standalone via `python3 ctfd-import/import_ctfd.py <LAN_IP> http://localhost:8000`, requires `PyYAML`):
 
-If you'd rather script the import against CTFd's REST API instead of
-clicking through the UI, ask and I'll write that script.
+1. On first run, it prompts (hidden input) for your chosen CTFd `admin` password and initializes CTFd at `/setup`.
+2. On subsequent runs, it prompts for that password to log in and patches existing challenge descriptions with the current `<SERVER_IP>` without touching users or solves.
+3. Uploads all challenge attachments from `webapp/static/challenges/` and optionally lets you create a test `player` account (leave blank to skip).
+
+## Browser CLI workspace (`:7681/shell/`)
+
+Logged-in CTFd participants can open `http://<ip>:7681/shell/` for a browser terminal pre-loaded with `nmap`, `nc`, `curl`, `strings`, `file`, `exiftool`, `python3` (+ Pillow), and read-only challenge files in `/challenges`.
+
+- Each CTFd account gets at most **one** locked-down container (`ctf-shell-<user_id>-<hex>`, non-root, read-only rootfs, `cap_drop=ALL`, `ttyd` locked behind a per-container random secret, 256 MB RAM, 0.5 CPU, 64 PIDs max, global cap 50) attached only to `ctf-lab-net` (`internal: true` — reaches `recon` and `webapp`, no LAN/internet egress and no access to MariaDB/Redis).
+- The LAN-facing `shell-launcher` runs non-root and read-only with **no** Docker socket mount and enforces same-origin `Origin` checks on WebSockets and `POST /shell/stop`; only the internal-only `shell-spawner` (on `spawner-net`) touches `/var/run/docker.sock` and refuses any non-hardcoded container config.
+- Containers start on demand and are removed immediately on `exit`, closing the browser tab, or **Stop Terminal**; they are also reaped on CTFd sign-out, 15 minutes of inactivity, or 90 minutes max lifetime.
+- **Optional online hosting via Cloudflare Named Tunnel:** route `ctf.yourdomain.com/shell/*` -> `http://localhost:7681`, `ctf.yourdomain.com/*` -> `http://localhost:8000` (same hostname preserves CTFd's session cookie), and `portal.yourdomain.com/*` -> `http://localhost:5000` (with Bot Fight Mode / WAF off so `ch8`/`ch9` payloads aren't blocked). Because `recon` runs inside `ctf-lab-net`, students use `nmap -sT` / `nc` against hostname `recon` from their browser terminal without exposing raw TCP ports publicly.
 
 ## Pre-event testing checklist
 
-- [ ] `./event.sh up` completes and prints "All 38 checks passed."
+- [ ] While online, run `./event.sh prepare` to cache all container images (including `ctf-student-shell`).
+- [ ] `./event.sh up` passes `selftest.py`, prompts for your CTFd password, and imports all 18 challenges.
 - [ ] From a **second device** on the same network (not the host laptop),
-      confirm you can: `nmap` the host IP, `nc` into port 7331, and load
-      `http://<ip>:5000` in a browser.
-- [ ] Firewall rules applied on the host laptop for all 7 ports.
-- [ ] CTFd is reachable from participant devices and challenges are
-      imported with `<SERVER_IP>` replaced in each description.
+      confirm you can: `nmap` the host IP, `nc` into port 7331, load
+      `http://<ip>:5000`, register/submit a test flag on `http://<ip>:8000`,
+      and open `http://<ip>:7681/shell/` while logged in.
+- [ ] Firewall rules applied on the host laptop for all 9 ports (including `8000` and `7681`).
 - [ ] Do one full read-through of `ctfd-import/challenges.yml` hints for
       typos/clarity - these are what participants see, unlike `ANSWERS.md`.
-- [ ] After the event (or between test runs), `./event.sh reset` to return
-      to a clean state - everything here is stateless, so this is instant
-      and safe.
+- [ ] After a dry run, run `./event.sh wipe` (clears test accounts/scores)
+      then `./event.sh up` before participants arrive; during the event, use
+      only `./event.sh reset` so CTFd scores are preserved.
 
 ## Folder structure
 
 ```
 event/
-├── event.sh                 # one-command build/start/test/reset/down
-├── selftest.py               # automated check of all 18 flags
-├── docker-compose.yml
-├── recon/                    # Round 1 target (6 TCP ports, stdlib only)
-├── webapp/                   # Round 2 Flask app (9 routes) + stego downloads
-├── stego/                    # Round 3 file generator + organizer decode tools
-├── ctfd-import/challenges.yml # participant-facing text: descriptions + hints
-├── ANSWERS.md                 # organizer-only: solve steps + flags
-└── README.md                  # this file
+├── event.sh                    # prepare / up / reset / wipe / test
+├── selftest.py                 # automated check of all 18 flags + CTFd
+├── docker-compose.yml          # recon + webapp + ctfd + mariadb + redis + shell-launcher/spawner
+├── recon/                      # Round 1 target (6 TCP ports, stdlib only)
+├── webapp/                     # Round 2 Flask+Gunicorn app + stego files
+├── stego/                      # Round 3 file generator + decode tools
+├── shell/                      # Browser CLI workspace, unprivileged launcher, internal spawner
+├── ctfd-import/
+│   ├── challenges.yml          # participant-facing text: descriptions + hints
+│   └── import_ctfd.py          # interactive CTFd setup + challenge importer
+├── ANSWERS.md                  # organizer-only: solve steps + flags
+└── README.md                   # this file
 ```

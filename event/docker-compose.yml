@@ -1,6 +1,7 @@
 services:
   recon:
     build: ./recon
+    restart: unless-stopped
     ports:
       - "2121:2121"
       - "9200:9200"
@@ -8,8 +9,122 @@ services:
       - "2100:2100"
       - "4444:4444"
       - "8080:8080"
+    networks:
+      - default
+      - lab-net
 
   webapp:
     build: ./webapp
+    restart: unless-stopped
     ports:
       - "5000:5000"
+    networks:
+      - default
+      - lab-net
+
+  ctfd:
+    image: ctfd/ctfd:latest
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      - UPLOAD_FOLDER=/var/uploads
+      - LOG_FOLDER=/var/log/CTFd
+      - DATABASE_URL=mysql+pymysql://ctfd:${CTFD_DB_PASSWORD}@db/ctfd
+      - REDIS_URL=redis://cache:6379
+      - SECRET_KEY=${CTFD_SECRET_KEY}
+      - WORKERS=4
+    volumes:
+      - ctfd-uploads:/var/uploads
+      - ctfd-logs:/var/log/CTFd
+    networks:
+      - default
+      - ctfd-net
+    depends_on:
+      db:
+        condition: service_healthy
+      cache:
+        condition: service_started
+
+  db:
+    image: mariadb:10.11
+    restart: unless-stopped
+    environment:
+      - MYSQL_ROOT_PASSWORD=${CTFD_DB_PASSWORD}
+      - MYSQL_USER=ctfd
+      - MYSQL_PASSWORD=${CTFD_DB_PASSWORD}
+      - MYSQL_DATABASE=ctfd
+    command:
+      - mysqld
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --wait_timeout=28800
+      - --log-warnings=0
+    volumes:
+      - ctfd-db:/var/lib/mysql
+    networks:
+      - ctfd-net
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+      start_period: 15s
+
+  cache:
+    image: redis:7-alpine
+    restart: unless-stopped
+    networks:
+      - ctfd-net
+
+  shell-spawner:
+    build: ./shell/spawner
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - spawner-net
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      - WORKSPACE_IMAGE=ctf-student-shell:latest
+      - LAB_NETWORK=ctf-lab-net
+      - MAX_CONTAINERS=50
+
+  shell-launcher:
+    build: ./shell/launcher
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "7681:7681"
+    networks:
+      - default
+      - lab-net
+      - spawner-net
+    environment:
+      - CTFD_URL=http://ctfd:8000
+      - SPAWNER_URL=http://shell-spawner:7682
+    depends_on:
+      - ctfd
+      - shell-spawner
+
+networks:
+  ctfd-net:
+    internal: true
+  lab-net:
+    name: ctf-lab-net
+    internal: true
+  spawner-net:
+    internal: true
+
+volumes:
+  ctfd-db:
+  ctfd-uploads:
+  ctfd-logs:

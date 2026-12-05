@@ -1,13 +1,9 @@
 # TinkerHub CTF - Challenge definitions for CTFd
 #
-# 18 challenges across 3 categories. This is a structured reference, not a
-# native CTFd export/import zip (that format is a specific internal database
-# dump tied to a CTFd version, and shipping a wrong one can silently fail to
-# import). With only 18 challenges, the fastest reliable path is entering
-# each one by hand into CTFd's admin UI using this file as the source of
-# truth - budget about 60-90 minutes. If you'd rather script it, CTFd has a
-# REST API (Admin > challenges endpoints) that accepts this same shape of
-# data; ask me and I'll write an import script against it.
+# 18 challenges across 3 categories. This is the source of truth imported into
+# CTFd automatically by `../event.sh up` via `import_ctfd.py` (which substitutes
+# `<SERVER_IP>`, uploads attached files, and creates flags and tiered hints).
+# Can also be entered manually in CTFd's admin UI if preferred.
 #
 # Field meanings:
 #   category: CTFd challenge category (creates a section in the UI)
@@ -28,6 +24,9 @@ challenges:
       network. Find them, connect, and see what they're leaking.
 
       Target: `<SERVER_IP>` (see event announcement for the actual address)
+
+      Browser terminal: [Open your CLI workspace](http://<SERVER_IP>:7681/shell/) — target is `recon` (e.g. `nmap -sT -p 2000-9300 recon`)
+      Own terminal: target is `<SERVER_IP>`
     hints:
       - cost: 5
         content: >
@@ -41,8 +40,8 @@ challenges:
       - cost: 15
         content: >
           Once you find the open ports, connect to each one directly with
-          `nc <ip> <port>` and read what comes back. Two of them are
-          decoys with nothing useful - one of them isn't.
+          `nc <ip> <port>` and read what comes back. Some of them
+          lead nowhere. Read every reply carefully and keep notes.
 
   - title: "Anonymous Drop"
     category: "Network Recon"
@@ -53,6 +52,9 @@ challenges:
       require a real password.
 
       Target: `<SERVER_IP>`, port `2100`
+
+      Browser terminal: [Open your CLI workspace](http://<SERVER_IP>:7681/shell/) — target is `recon`, port `2100`
+      Own terminal: target is `<SERVER_IP>`, port `2100`
     hints:
       - cost: 5
         content: >
@@ -73,24 +75,27 @@ challenges:
     value: 100
     flag: "flag{s3nd_th3_r1ght_str1ng}"
     description: |
-      A service on this port is waiting for you to say something specific
-      before it'll talk to you.
+      A service on this port is waiting for a specific phrase. Someone at
+      TinkerCorp has a bad memory and may have written it down nearby.
 
       Target: `<SERVER_IP>`, port `4444`
+
+      Browser terminal: [Open your CLI workspace](http://<SERVER_IP>:7681/shell/) — target is `recon`, port `4444`
+      Own terminal: target is `<SERVER_IP>`, port `4444`
     hints:
       - cost: 5
         content: >
-          Not every network service just hands you data on connect - some
-          expect you to send something back first.
+          Look back at the file server from "Anonymous Drop". Did you read
+          every file on it?
       - cost: 10
         content: >
-          Connect with `nc <ip> 4444` and read the prompt carefully. It's
-          telling you exactly what kind of input it wants.
+          `notes.txt` ends with a string that looks scrambled. It isn't
+          encrypted, only encoded. The `=` at the end is a clue to the
+          encoding: search "Base64".
       - cost: 15
         content: >
-          The exact phrase (case-sensitive) is two words meaning "please
-          let me in", commonly known from a certain folk tale about a cave.
-          Try: `OPEN SESAME`
+          Decode it with `echo "<string>" | base64 -d` (or CyberChef), then
+          connect with `nc <ip> 4444` and type the result exactly.
 
   - title: "Wrong Address (stretch)"
     category: "Network Recon"
@@ -101,18 +106,18 @@ challenges:
       depending on which hostname you claim to be visiting.
 
       Target: `http://<SERVER_IP>:8080`
+
+      Browser terminal: [Open your CLI workspace](http://<SERVER_IP>:7681/shell/) — target is `http://recon:8080`
+      Own terminal: target is `http://<SERVER_IP>:8080`
     hints:
       - cost: 10
         content: >
-          When your browser (or curl) makes a web request, it tells the
-          server which website it thinks it's talking to, in a header
-          called `Host`. Servers don't always verify this matches reality.
+          Did any other service you found mention a name that looks like a
+          website address? Read all the replies again.
       - cost: 15
         content: >
-          Use curl's `-H` flag to send a custom Host header, e.g.
-          `curl -H "Host: something" http://<ip>:8080/`. Try guessing an
-          internal-sounding hostname for a fictional company called
-          TinkerCorp.
+          Look closely at what port `9200` sends back. A web request tells
+          the server which site you want in a header called `Host`.
       - cost: 20
         content: >
           Try: `curl -H "Host: internal.tinkercorp.lab" http://<ip>:8080/`
@@ -262,25 +267,23 @@ challenges:
   - title: "My Profile"
     category: "Web Exploitation"
     value: 100
-    flag: "flag{1d0r_us3r_103_pwn3d}"
+    flag: "flag{1d0r_m4n4g3r_pwn3d}"
     description: |
-      Your profile is at `/ch7/profile?user_id=104`. What happens if you
-      look at someone else's?
+      This is your employee profile. Your manager keeps a private note on
+      theirs. Can you read it?
 
       `http://<SERVER_IP>:5000/ch7/profile?user_id=104`
     hints:
       - cost: 5
         content: >
-          The page shows profile data based on a number in the URL. Does
-          the server actually check that the number belongs to you?
+          Read your own profile carefully. Who else is mentioned?
       - cost: 10
         content: >
-          This bug type is called IDOR (Insecure Direct Object Reference)
-          - the app trusts an ID from the URL without verifying ownership.
+          Look at the address bar. What decides whose profile you see? Does
+          the server check it is really yours? This bug is called IDOR.
       - cost: 15
         content: >
-          Try changing `user_id=104` to a nearby number, like `103`, in
-          the URL.
+          Change `user_id=104` to your manager's number, `87`.
 
   - title: "Staff Login"
     category: "Web Exploitation"
@@ -344,6 +347,8 @@ challenges:
       find hidden text in a file is to just... look for text in the file.
 
       File: `01_strings.png`
+
+      Browser terminal: [Open your CLI workspace](http://<SERVER_IP>:7681/shell/) (files pre-loaded in `/challenges/`)
     hints:
       - cost: 3
         content: >
@@ -366,6 +371,8 @@ challenges:
       timestamps, sometimes even notes from whoever created the file.
 
       File: `02_exif.jpg`
+
+      Browser terminal: [Open your CLI workspace](http://<SERVER_IP>:7681/shell/) (files pre-loaded in `/challenges/`)
     hints:
       - cost: 3
         content: >
@@ -389,6 +396,8 @@ challenges:
       it.
 
       File: `03_vacation_photo.txt`
+
+      Browser terminal: [Open your CLI workspace](http://<SERVER_IP>:7681/shell/) (files pre-loaded in `/challenges/`)
     hints:
       - cost: 5
         content: >
@@ -412,6 +421,9 @@ challenges:
       quietly carrying one extra bit of information.
 
       File: `04_lsb.png`
+      File: `lsb_starter.py`
+
+      Browser terminal: [Open your CLI workspace](http://<SERVER_IP>:7681/shell/) (files pre-loaded in `/challenges/`)
     hints:
       - cost: 5
         content: >
@@ -425,10 +437,10 @@ challenges:
           encode hidden text.
       - cost: 15
         content: >
-          Write (or find) a script that reads each pixel's R, G, B values,
-          takes the last bit of each, and reassembles those bits 8 at a
-          time into ASCII characters, in pixel order (left to right, top
-          to bottom).
+          Easy way: in CyberChef, load the image and use "Extract LSB" with
+          colours R, G, B, pixel order Row, bit 0. Coding way: fill in the
+          blank in `lsb_starter.py` (`value & 1`). The message ends at
+          `@@END@@`.
 
   - title: "Team Offsite Photo (stretch)"
     category: "Steganography"
