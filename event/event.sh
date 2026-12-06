@@ -214,8 +214,9 @@ case "$CMD" in
     wipe) wipe ;;
     status) status ;;
     test) python3 selftest.py ;;
+    dashboard) python3 dashboard.py "${@:2}" ;;
     *)
-        echo "Usage: $0 {prepare|up|down|reset|wipe|status|test}"
+        echo "Usage: $0 {prepare|up|down|reset|wipe|status|test|dashboard}"
         exit 1
         ;;
 esac

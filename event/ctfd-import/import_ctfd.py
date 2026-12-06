@@ -123,19 +123,32 @@ class CTFdClient:
             }).encode("utf-8")
             self.request("POST", "/setup", data=form)
             print("Initialized fresh CTFd instance.")
+            admin_url, admin_html = self.request("GET", "/admin")
+            if "/login" in admin_url:
+                raise RuntimeError("CTFd setup finished, but admin session redirected to /login.")
         else:
-            admin_pass = ask_password("CTFd admin password: ")
-            _, login_html = self.request("GET", "/login")
-            nonce = self._extract_form_nonce(login_html)
-            form = urllib.parse.urlencode({
-                "name": ADMIN_USER,
-                "password": admin_pass,
-                "nonce": nonce,
-            }).encode("utf-8")
-            self.request("POST", "/login", data=form)
-            print("Logged into existing CTFd instance.")
+            admin_url = "/login"
+            admin_html = ""
+            for attempt in range(3):
+                admin_user = input(f"CTFd admin username [{ADMIN_USER}]: ").strip() or ADMIN_USER
+                admin_pass = ask_password("CTFd admin password: ")
+                _, login_html = self.request("GET", "/login")
+                nonce = self._extract_form_nonce(login_html)
+                form = urllib.parse.urlencode({
+                    "name": admin_user,
+                    "password": admin_pass,
+                    "nonce": nonce,
+                    "_submit": "Submit",
+                }).encode("utf-8")
+                self.request("POST", "/login", data=form)
+                admin_url, admin_html = self.request("GET", "/admin")
+                if "/login" not in admin_url:
+                    print("Logged into existing CTFd instance.")
+                    break
+                print("Admin login failed (wrong username/password or not an admin). Try again.")
+            else:
+                raise RuntimeError("CTFd admin login failed after 3 attempts.")
 
-        _, admin_html = self.request("GET", "/admin")
         m = re.search(r'csrfNonce["\']?\s*:\s*["\']([0-9a-fA-F]+)["\']', admin_html)
         if not m:
             raise RuntimeError("Could not extract admin csrfNonce (admin login may have failed)")
@@ -147,8 +160,11 @@ class CTFdClient:
         if payload is not None:
             headers["Content-Type"] = "application/json"
             data = json.dumps(payload).encode("utf-8")
-        _, raw = self.request(method, path, data=data, headers=headers)
-        parsed = json.loads(raw)
+        final_url, raw = self.request(method, path, data=data, headers=headers)
+        try:
+            parsed = json.loads(raw)
+        except json.JSONDecodeError as e:
+            raise RuntimeError(f"Expected JSON from {method} {path} (got {final_url})") from e
         if not parsed.get("success", True):
             raise RuntimeError(f"CTFd API error on {method} {path}: {raw}")
         return parsed
