@@ -1,0 +1,25 @@
+services:
+  ctfd:
+    environment:
+      - REVERSE_PROXY=true
+
+  shell-launcher:
+    environment:
+      - TRUST_PROXY_HEADERS=1
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 128m
+    command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN}
+    networks:
+      - default
+    depends_on:
+      - ctfd
+      - webapp
+      - shell-launcher

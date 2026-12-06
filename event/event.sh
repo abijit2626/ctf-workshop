@@ -5,6 +5,8 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 CMD="${1:-up}"
+DASHBOARD_PID_FILE="/tmp/tinkerhub-ctf-dashboard-${USER:-root}.pid"
+DASHBOARD_LOG_FILE="/tmp/tinkerhub-ctf-dashboard-${USER:-root}.log"
 
 start_podman_socket_if_needed() {
     if command -v systemctl >/dev/null 2>&1; then
@@ -23,12 +25,27 @@ lan_ip() {
     echo "${ip:-127.0.0.1}"
 }
 
-db_dir() {
-    local dir="${CTFD_DB_DIR:-}"
-    if [ -z "$dir" ] && [ -f .env ]; then
-        dir="$(grep -E '^CTFD_DB_DIR=' .env | tail -n1 | cut -d= -f2- || true)"
+env_val() {
+    local key="$1"
+    local val="${!key:-}"
+    if [ -z "$val" ] && [ -f .env ]; then
+        val="$(grep -E "^${key}=" .env | tail -n1 | cut -d= -f2- || true)"
     fi
+    echo "$val"
+}
+
+db_dir() {
+    local dir
+    dir="$(env_val CTFD_DB_DIR)"
     echo "${dir:-./.data/mysql}"
+}
+
+dc() {
+    if [ -n "$(env_val CLOUDFLARE_TUNNEL_TOKEN)" ]; then
+        docker compose -f docker-compose.yml -f docker-compose.tunnel.yml "$@"
+    else
+        docker compose "$@"
+    fi
 }
 
 ensure_env() {
@@ -47,8 +64,11 @@ EOF
 }
 
 print_cheatsheet() {
-    local ip
+    local ip ctfd_pub portal_pub shell_pub
     ip="$(lan_ip)"
+    ctfd_pub="$(env_val CTFD_PUBLIC_URL)"
+    portal_pub="$(env_val PORTAL_PUBLIC_URL)"
+    shell_pub="$(env_val SHELL_PUBLIC_URL)"
     echo ""
     echo "=================================================================="
     echo " EVENT READY - give participants this:"
@@ -58,12 +78,65 @@ print_cheatsheet() {
     echo " Browser terminal (CLI):        http://${ip}:7681/shell/"
     echo " Network Recon target:          10.10.10.10 (browser CLI) / ${ip} (LAN)"
     echo "   ports: 2121, 9200, 7331, 2100, 4444, 8080"
+    echo " Ops dashboard (local-only):    http://127.0.0.1:9090"
+    if [ -n "$ctfd_pub" ] || [ -n "$portal_pub" ]; then
+        echo "------------------------------------------------------------------"
+        [ -n "$ctfd_pub" ] && echo " Public CTFd (Cloudflare):      ${ctfd_pub%/}"
+        [ -n "$portal_pub" ] && echo " Public Portal (Cloudflare):    ${portal_pub%/}"
+        if [ -n "$shell_pub" ]; then
+            echo " Public Terminal (Cloudflare):  ${shell_pub%/}/"
+        elif [ -n "$ctfd_pub" ]; then
+            echo " Public Terminal (Cloudflare):  ${ctfd_pub%/}/shell/"
+        fi
+    fi
     echo "=================================================================="
     echo ""
 }
 
 cleanup_student_shells() {
     docker ps -aq --filter label=ctf.role=student-shell | xargs -r docker rm -f >/dev/null 2>&1 || true
+}
+
+open_url() {
+    local url="$1"
+    if command -v xdg-open >/dev/null 2>&1 && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
+        if [ "${EUID:-$(id -u)}" -eq 0 ] && [ -n "${SUDO_USER:-}" ]; then
+            sudo -u "$SUDO_USER" DISPLAY="${DISPLAY:-}" WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-}" \
+                nohup xdg-open "$url" >/dev/null 2>&1 &
+        else
+            nohup xdg-open "$url" >/dev/null 2>&1 &
+        fi
+    elif command -v open >/dev/null 2>&1; then
+        open "$url" >/dev/null 2>&1 &
+    fi
+}
+
+start_dashboard_bg() {
+    local url="http://127.0.0.1:9090"
+    if ! python3 -c 'import urllib.request; urllib.request.urlopen("http://127.0.0.1:9090/", timeout=1)' >/dev/null 2>&1; then
+        nohup python3 dashboard.py >"$DASHBOARD_LOG_FILE" 2>&1 </dev/null &
+        echo "$!" > "$DASHBOARD_PID_FILE"
+        for _ in $(seq 1 15); do
+            if python3 -c 'import urllib.request; urllib.request.urlopen("http://127.0.0.1:9090/", timeout=1)' >/dev/null 2>&1; then
+                break
+            fi
+            sleep 0.2
+        done
+    fi
+    open_url "$url"
+}
+
+stop_dashboard_bg() {
+    if [ -f "$DASHBOARD_PID_FILE" ]; then
+        local pid
+        pid="$(cat "$DASHBOARD_PID_FILE" 2>/dev/null || true)"
+        if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+            if ps -p "$pid" -o args= 2>/dev/null | grep -q "dashboard.py"; then
+                kill "$pid" 2>/dev/null || true
+            fi
+        fi
+        rm -f "$DASHBOARD_PID_FILE"
+    fi
 }
 
 lab_firewall() {
@@ -124,17 +197,22 @@ prepare() {
     start_podman_socket_if_needed
     ensure_env
     mkdir -p "$(db_dir)"
-    echo "==> Pulling CTFd, MariaDB, and Redis images..."
-    docker compose pull ctfd db cache
+    if [ -n "$(env_val CLOUDFLARE_TUNNEL_TOKEN)" ]; then
+        echo "==> Pulling CTFd, MariaDB, Redis, and Cloudflared images..."
+        dc pull ctfd db cache cloudflared
+    else
+        echo "==> Pulling CTFd, MariaDB, and Redis images..."
+        dc pull ctfd db cache
+    fi
     echo "==> Building recon, webapp, shell-launcher, and shell-spawner images..."
-    docker compose build recon webapp shell-launcher shell-spawner
+    dc build recon webapp shell-launcher shell-spawner
     echo "==> Building per-student CLI workspace image..."
     docker build -t ctf-student-shell:latest -f shell/workspace/Dockerfile .
     echo "Offline cache ready. Run './event.sh up' on event day."
 }
 
 up() {
-    local ip
+    local ip ctfd_pub portal_pub shell_pub
     ip="$(lan_ip)"
     start_podman_socket_if_needed
     ensure_env
@@ -144,7 +222,7 @@ up() {
         docker build -t ctf-student-shell:latest -f shell/workspace/Dockerfile .
     fi
     echo "==> Starting containers (using cached/built images)..."
-    docker compose up -d
+    dc up -d
     lab_firewall apply
     echo "==> Running self-test (18 flags across 3 rounds + CTFd)..."
     if ! python3 selftest.py; then
@@ -154,20 +232,77 @@ up() {
         exit 1
     fi
     echo "==> Setting up / syncing CTFd challenges for ${ip}..."
-    python3 ctfd-import/import_ctfd.py "$ip" "http://localhost:8000"
+    ctfd_pub="$(env_val CTFD_PUBLIC_URL)"
+    portal_pub="$(env_val PORTAL_PUBLIC_URL)"
+    shell_pub="$(env_val SHELL_PUBLIC_URL)"
+    CTFD_PUBLIC_URL="$ctfd_pub" PORTAL_PUBLIC_URL="$portal_pub" SHELL_PUBLIC_URL="$shell_pub" \
+        python3 ctfd-import/import_ctfd.py "$ip" "http://localhost:8000"
+    start_dashboard_bg
     print_cheatsheet
+}
+
+wait_quick_tunnel_url() {
+    local service="$1"
+    local url=""
+    for _ in $(seq 1 30); do
+        url="$(docker compose -f docker-compose.yml -f docker-compose.quick-tunnel.yml logs --no-color "$service" 2>&1 \
+            | grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' | tail -n1 || true)"
+        if [ -n "$url" ]; then
+            echo "$url"
+            return 0
+        fi
+        sleep 1
+    done
+    return 1
+}
+
+quick_tunnel() {
+    local ip ctf_url portal_url
+    ip="$(lan_ip)"
+    start_podman_socket_if_needed
+    ensure_env
+    mkdir -p "$(db_dir)"
+    if ! docker image inspect ctf-student-shell:latest >/dev/null 2>&1; then
+        echo "==> Building per-student CLI workspace image..."
+        docker build -t ctf-student-shell:latest -f shell/workspace/Dockerfile .
+    fi
+    echo "==> Starting stack with Cloudflare Quick Tunnels (no domain needed)..."
+    docker compose -f docker-compose.yml -f docker-compose.quick-tunnel.yml up -d
+    lab_firewall apply
+    echo "==> Running self-test (18 flags across 3 rounds + CTFd)..."
+    if ! python3 selftest.py; then
+        echo ""
+        echo "Self-test FAILED - do not run the event yet. See failures above."
+        echo "Try: docker compose logs, then './event.sh down && ./event.sh quick-tunnel'"
+        exit 1
+    fi
+    echo "==> Waiting for trycloudflare.com URLs..."
+    ctf_url="$(wait_quick_tunnel_url tunnel-ctf)" || {
+        echo "ERROR: Could not read URL from tunnel-ctf logs. Check: docker compose -f docker-compose.yml -f docker-compose.quick-tunnel.yml logs tunnel-ctf" >&2
+        exit 1
+    }
+    portal_url="$(wait_quick_tunnel_url tunnel-portal)" || {
+        echo "ERROR: Could not read URL from tunnel-portal logs. Check: docker compose -f docker-compose.yml -f docker-compose.quick-tunnel.yml logs tunnel-portal" >&2
+        exit 1
+    }
+    echo "==> Setting up / syncing CTFd challenges for ${ctf_url}..."
+    CTFD_PUBLIC_URL="$ctf_url" PORTAL_PUBLIC_URL="$portal_url" \
+        python3 ctfd-import/import_ctfd.py "$ip" "http://localhost:8000"
+    start_dashboard_bg
+    CTFD_PUBLIC_URL="$ctf_url" PORTAL_PUBLIC_URL="$portal_url" print_cheatsheet
 }
 
 down() {
     echo "==> Stopping containers..."
     cleanup_student_shells
+    stop_dashboard_bg
     lab_firewall remove
-    docker compose down
+    dc down --remove-orphans
 }
 
 reset() {
     echo "==> Restarting recon and webapp (preserving CTFd scores)..."
-    docker compose restart recon webapp
+    dc restart recon webapp
     python3 selftest.py
     print_cheatsheet
 }
@@ -179,8 +314,9 @@ wipe() {
     case "$reply" in
         [yY]|[yY][eE][sS])
             cleanup_student_shells
+            stop_dashboard_bg
             lab_firewall remove
-            docker compose down -v
+            dc down -v --remove-orphans
             if [ -e "$target" ]; then
                 if [ -z "$target" ] || [ "$target" = "/" ] || [ "$target" = "." ] || [ "$target" = ".." ]; then
                     echo "Refusing to remove unsafe DB path: ${target}" >&2
@@ -201,7 +337,7 @@ wipe() {
 }
 
 status() {
-    docker compose ps
+    dc ps
     echo ""
     print_cheatsheet
 }
@@ -214,9 +350,10 @@ case "$CMD" in
     wipe) wipe ;;
     status) status ;;
     test) python3 selftest.py ;;
-    dashboard) python3 dashboard.py "${@:2}" ;;
+    dashboard) python3 dashboard.py --open "${@:2}" ;;
+    quick-tunnel) quick_tunnel ;;
     *)
-        echo "Usage: $0 {prepare|up|down|reset|wipe|status|test|dashboard}"
+        echo "Usage: $0 {prepare|up|down|reset|wipe|status|test|dashboard|quick-tunnel}"
         exit 1
         ;;
 esac

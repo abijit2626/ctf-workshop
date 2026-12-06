@@ -23,6 +23,7 @@ import threading
 import time
 import urllib.parse
 import urllib.request
+import webbrowser
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CSRF_TOKEN = secrets.token_hex(16)
@@ -550,10 +551,14 @@ def make_server(host="127.0.0.1", port=9090):
 def main():
     parser = argparse.ArgumentParser(description="Local-only Organizer Ops Dashboard for TinkerHub CTF.")
     parser.add_argument("--port", type=int, default=9090, help="Local port (default: 9090)")
+    parser.add_argument("--open", action="store_true", help="Open the dashboard URL in the default browser")
     args = parser.parse_args()
 
     server = make_server("127.0.0.1", args.port)
-    print(f"TinkerHub CTF Ops Dashboard running at http://127.0.0.1:{args.port} (local-only, Ctrl+C to stop)")
+    url = f"http://127.0.0.1:{args.port}"
+    print(f"TinkerHub CTF Ops Dashboard running at {url} (local-only, Ctrl+C to stop)")
+    if args.open and (sys.platform != "linux" or os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+        threading.Timer(0.3, webbrowser.open, args=(url,)).start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:

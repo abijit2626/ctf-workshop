@@ -49,10 +49,11 @@ services:
       - DATABASE_URL=mysql+pymysql://ctfd:${CTFD_DB_PASSWORD}@db/ctfd
       - REDIS_URL=redis://cache:6379
       - SECRET_KEY=${CTFD_SECRET_KEY}
-      - WORKERS=4
+      - WORKERS=8
     volumes:
       - ctfd-uploads:/var/uploads
       - ctfd-logs:/var/log/CTFd
+      - ./ctfd-plugins/lan_ratelimit:/opt/CTFd/CTFd/plugins/lan_ratelimit:ro
     networks:
       - default
       - ctfd-net

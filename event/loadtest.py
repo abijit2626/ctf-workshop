@@ -12,15 +12,18 @@ Usage:
     python3 loadtest.py --users 45 --with-ctfd-users --with-shells
 """
 import argparse
+import base64
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import getpass
 import http.cookiejar
 import json
 import math
+import os
 import re
 import secrets
 import socket
+import struct
 import subprocess
 import sys
 import threading
@@ -40,12 +43,21 @@ P95_THRESHOLDS_MS = {
     "ctfd_submit": 1500.0,
     "shell_launcher": 1000.0,
     "shell_spawn": 5000.0,
+    "shell_ws": 5000.0,
     "shell_stop": 3000.0,
 }
 
 REALISTIC_FLAGS = (
     ("Diagnostics Port", "flag{n3tw0rk_r3c0n_1s_ez}"),
     ("Company Announcements", "flag{v13w_s0urc3_ftw}"),
+)
+
+SHELL_WORKLOAD_CMD = (
+    "nmap -sT -p 2000-9300 10.10.10.10 >/dev/null 2>&1; "
+    "strings /challenges/01_strings.png | grep -q flag; "
+    "exiftool /challenges/02_exif.jpg >/dev/null 2>&1; "
+    "python3 -c \"from PIL import Image; img=Image.open('/challenges/04_lsb.png').convert('RGB'); "
+    "px=list(img.getdata()); print('done', len(px))\"\n"
 )
 
 
@@ -60,6 +72,57 @@ def read_mem_available_mb():
     except OSError:
         pass
     return None
+
+
+def read_cpu_jiffies():
+    """Return (total, idle) jiffies from /proc/stat, or None if unavailable."""
+    try:
+        with open("/proc/stat", "r", encoding="utf-8") as f:
+            parts = f.readline().split()
+            if parts and parts[0] == "cpu":
+                vals = [int(x) for x in parts[1:]]
+                idle = vals[3] + (vals[4] if len(vals) > 4 else 0)
+                return sum(vals), idle
+    except OSError:
+        pass
+    return None
+
+
+def _parse_mem_mib(token):
+    m = re.match(r"^\s*([0-9.]+)\s*([KMG]?i?B)\s*$", token, re.I)
+    if not m:
+        return 0.0
+    val = float(m.group(1))
+    unit = m.group(2).lower()
+    if unit.startswith("k"):
+        return val / 1024.0
+    if unit.startswith("m"):
+        return val
+    if unit.startswith("g"):
+        return val * 1024.0
+    return val / (1024.0 * 1024.0)
+
+
+def summarize_docker_stats(raw_stats):
+    """Return (shell_count, total_cpu_pct, total_mem_mib) from formatted docker stats."""
+    if not raw_stats:
+        return 0, 0.0, 0.0
+    shells = 0
+    total_cpu = 0.0
+    total_mem = 0.0
+    for line in raw_stats.splitlines():
+        cols = line.split("\t")
+        if len(cols) < 3:
+            continue
+        if cols[0].startswith("ctf-shell-"):
+            shells += 1
+        try:
+            total_cpu += float(cols[1].rstrip("%"))
+        except ValueError:
+            pass
+        mem_used = cols[2].split("/")[0].strip()
+        total_mem += _parse_mem_mib(mem_used)
+    return shells, round(total_cpu, 1), round(total_mem, 1)
 
 
 def sample_docker_stats():
@@ -387,7 +450,7 @@ def register_ctfd_user(opener, ctfd_url, username, email, password):
             "_submit": "Submit",
         }
     ).encode()
-    status, final_url, _ = _http_req(opener, f"{ctfd_url}/register", method="POST", data=form, timeout=10)
+    status, final_url, _ = _http_req(opener, f"{ctfd_url}/register", method="POST", data=form, timeout=30)
     if status != 200 or "/register" in final_url or "/login" in final_url:
         raise RuntimeError(f"CTFd registration failed for {username} (landed on {final_url})")
 
@@ -420,6 +483,63 @@ def submit_flag(opener, ctfd_url, csrf_nonce, chal_id, flag_str):
         raise RuntimeError(f"Flag submission unexpected result: {raw[:160]}")
 
 
+def _ws_encode_frame(opcode, payload):
+    """Build a masked RFC 6455 client frame."""
+    header = bytearray([0x80 | (opcode & 0x0F)])
+    length = len(payload)
+    if length < 126:
+        header.append(0x80 | length)
+    elif length < 65536:
+        header.append(0x80 | 126)
+        header.extend(struct.pack("!H", length))
+    else:
+        header.append(0x80 | 127)
+        header.extend(struct.pack("!Q", length))
+    mask = os.urandom(4)
+    masked = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
+    return bytes(header) + mask + masked
+
+
+def open_ttyd_ws(host, port, cookie_jar, token=""):
+    """Open a ttyd WebSocket session and kick off real CLI workshop tools."""
+    cookie_hdr = "; ".join(f"{c.name}={c.value}" for c in cookie_jar)
+    key = base64.b64encode(os.urandom(16)).decode("ascii")
+    req = (
+        f"GET /shell/term/ws HTTP/1.1\r\n"
+        f"Host: {host}:{port}\r\n"
+        f"Origin: http://{host}:{port}\r\n"
+        f"Cookie: {cookie_hdr}\r\n"
+        f"Upgrade: websocket\r\n"
+        f"Connection: Upgrade\r\n"
+        f"Sec-WebSocket-Key: {key}\r\n"
+        f"Sec-WebSocket-Version: 13\r\n"
+        f"Sec-WebSocket-Protocol: tty\r\n\r\n"
+    ).encode("utf-8")
+
+    s = socket.create_connection((host, port), timeout=10)
+    try:
+        s.settimeout(10)
+        s.sendall(req)
+        resp = b""
+        while b"\r\n\r\n" not in resp:
+            chunk = s.recv(4096)
+            if not chunk:
+                raise RuntimeError("WebSocket closed before handshake")
+            resp += chunk
+        status_line = resp.split(b"\r\n", 1)[0].decode("utf-8", errors="replace")
+        if " 101 " not in status_line:
+            raise RuntimeError(f"WebSocket upgrade failed: {status_line}")
+
+        init_msg = json.dumps({"AuthToken": token, "columns": 80, "rows": 24}).encode("utf-8")
+        s.sendall(_ws_encode_frame(0x1, init_msg))
+        s.sendall(_ws_encode_frame(0x2, b"0" + SHELL_WORKLOAD_CMD.encode("utf-8")))
+        s.setblocking(False)
+        return s
+    except Exception:
+        s.close()
+        raise
+
+
 def realistic_user_up(user_idx, prefix, args, recorder):
     web_base = f"http://{args.host}:5000"
     ctfd_base = f"http://{args.host}:8000"
@@ -429,7 +549,8 @@ def realistic_user_up(user_idx, prefix, args, recorder):
     password = f"Stress-{secrets.token_hex(6)}"
 
     web_opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
-    ctfd_opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+    ctfd_jar = http.cookiejar.CookieJar()
+    ctfd_opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(ctfd_jar))
 
     reg_ok = timed_call(
         recorder,
@@ -461,6 +582,8 @@ def realistic_user_up(user_idx, prefix, args, recorder):
                 )
         timed_call(recorder, "ctfd", lambda: _http_req(ctfd_opener, f"{ctfd_base}/scoreboard", timeout=10))
 
+        token_box = [""]
+
         def open_shell():
             status, _, body = _http_req(ctfd_opener, f"{shell_base}/shell/", timeout=10)
             if status != 200 or b"iframe" not in body:
@@ -468,12 +591,22 @@ def realistic_user_up(user_idx, prefix, args, recorder):
             status, _, body = _http_req(ctfd_opener, f"{shell_base}/shell/term/", timeout=20)
             if status != 200 or not body:
                 raise RuntimeError(f"/shell/term/ failed (status={status})")
-            status, _, _ = _http_req(ctfd_opener, f"{shell_base}/shell/term/token", timeout=10)
+            status, _, raw_tok = _http_req(ctfd_opener, f"{shell_base}/shell/term/token", timeout=10)
             if status != 200:
                 raise RuntimeError(f"/shell/term/token failed (status={status})")
+            try:
+                token_box[0] = json.loads(raw_tok.decode("utf-8", errors="replace")).get("token", "")
+            except Exception:
+                token_box[0] = ""
 
         if timed_call(recorder, "shell_spawn", open_shell):
-            return ctfd_opener
+            ws_box = [None]
+
+            def connect_ws():
+                ws_box[0] = open_ttyd_ws(args.host, 7681, ctfd_jar, token_box[0])
+
+            timed_call(recorder, "shell_ws", connect_ws)
+            return ctfd_opener, ws_box[0]
     return None
 
 
@@ -493,30 +626,60 @@ def realistic_user_stop(ctfd_opener, args, recorder):
     )
 
 
+def _drain_sockets(sockets):
+    for s in sockets:
+        if s is None:
+            continue
+        while True:
+            try:
+                if not s.recv(4096):
+                    break
+            except (BlockingIOError, OSError):
+                break
+
+
 def run_realistic_simulation(args, recorder, prefix):
-    print(f"[Phase 1 & 2] {args.users} users registering on CTFd, solving challenges, submitting flags, and opening shells...", flush=True)
-    openers = []
+    print(
+        f"[Phase 1 & 2] {args.users} users registering on CTFd, solving challenges, "
+        "submitting flags, and opening live terminal commands...",
+        flush=True,
+    )
+    sessions = []
     with ThreadPoolExecutor(max_workers=args.users) as pool:
         futs = [pool.submit(realistic_user_up, i, prefix, args, recorder) for i in range(args.users)]
         for fut in as_completed(futs):
-            op = fut.result()
-            if op is not None:
-                openers.append(op)
+            res = fut.result()
+            if res is not None:
+                sessions.append(res)
 
+    sockets = [ws for _, ws in sessions if ws is not None]
     print(
-        f"[Phase 3] Holding {len(openers)} live student shell containers for {args.hold_seconds}s "
-        f"(watch http://127.0.0.1:9090 and http://{args.host}:8000/scoreboard)...",
+        f"[Phase 3] Holding {len(sessions)} shells ({len(sockets)} active WebSockets running "
+        f"nmap/exiftool/PIL) for {args.hold_seconds}s (watch http://127.0.0.1:9090)...",
         flush=True,
     )
-    half = max(0.0, args.hold_seconds / 2.0)
-    time.sleep(half)
-    docker_stats = sample_docker_stats()
-    time.sleep(half)
 
-    if openers:
-        print(f"[Phase 3] Stopping {len(openers)} student shells concurrently...", flush=True)
-        with ThreadPoolExecutor(max_workers=len(openers)) as pool:
-            futs = [pool.submit(realistic_user_stop, op, args, recorder) for op in openers]
+    deadline = time.monotonic() + args.hold_seconds
+    sample_at = time.monotonic() + min(3.0, args.hold_seconds * 0.4)
+    docker_stats = None
+    while time.monotonic() < deadline:
+        _drain_sockets(sockets)
+        if docker_stats is None and time.monotonic() >= sample_at:
+            docker_stats = sample_docker_stats()
+        time.sleep(0.25)
+    if docker_stats is None:
+        docker_stats = sample_docker_stats()
+
+    for s in sockets:
+        try:
+            s.close()
+        except OSError:
+            pass
+
+    if sessions:
+        print(f"[Phase 3] Stopping {len(sessions)} student shells concurrently...", flush=True)
+        with ThreadPoolExecutor(max_workers=len(sessions)) as pool:
+            futs = [pool.submit(realistic_user_stop, op, args, recorder) for op, _ in sessions]
             for fut in as_completed(futs):
                 fut.result()
     return docker_stats
@@ -567,7 +730,9 @@ def simulate_user(user_idx, args, recorder, user_cred=None):
         timed_call(recorder, "shell_launcher", lambda: _http_req(ctfd_opener, f"{shell_base}/shell/", timeout=10))
 
 
-def detect_issues(snapshot, mem_before, mem_min, mem_after, with_shells, users, realistic=False):
+def detect_issues(
+    snapshot, mem_before, mem_min, mem_after, with_shells, users, realistic=False, cpu_peak_pct=None
+):
     """Return a list of human-readable bottleneck/failure strings from collected metrics."""
     issues = []
     for comp, stats in sorted(snapshot.items()):
@@ -582,6 +747,9 @@ def detect_issues(snapshot, mem_before, mem_min, mem_after, with_shells, users, 
     if low_mem is not None and low_mem < 1024.0:
         issues.append(f"Host MemAvailable dropped to {low_mem:.1f} MiB (< 1024 MiB)")
 
+    if cpu_peak_pct is not None and cpu_peak_pct >= 95.0:
+        issues.append(f"Host peak CPU reached {cpu_peak_pct:.1f}% (>= 95% threshold)")
+
     if (with_shells or realistic) and users >= 45:
         issues.append(
             f"Capacity note: {users} simultaneous shells approaches shell-spawner MAX_CONTAINERS=50 "
@@ -590,7 +758,7 @@ def detect_issues(snapshot, mem_before, mem_min, mem_after, with_shells, users, 
     return issues
 
 
-def print_report(snapshot, elapsed_s, mem_before, mem_min, mem_after, docker_stats, issues):
+def print_report(snapshot, elapsed_s, mem_before, mem_min, mem_after, docker_stats, issues, cpu_peak_pct=None):
     print(f"\n=== Load Test Summary ({elapsed_s:.1f}s) ===")
     print(f"{'Component':<16} {'Total':>7} {'OK':>7} {'Err':>6} {'p50 ms':>9} {'p95 ms':>9} {'Max ms':>9}")
     print("-" * 69)
@@ -601,11 +769,19 @@ def print_report(snapshot, elapsed_s, mem_before, mem_min, mem_after, docker_sta
         )
 
     if mem_before is not None:
+        peak_drop = round(mem_before - mem_min, 1) if mem_min is not None else 0.0
         print(
             f"\nHost MemAvailable: before={mem_before:.1f} MiB, "
-            f"lowest={mem_min:.1f} MiB, after={mem_after:.1f} MiB"
+            f"lowest={mem_min:.1f} MiB (peak drop={peak_drop:.1f} MiB), after={mem_after:.1f} MiB"
         )
+    if cpu_peak_pct is not None:
+        print(f"Host Peak CPU:     {cpu_peak_pct:.1f}%")
     if docker_stats:
+        sh_cnt, tot_cpu, tot_mem = summarize_docker_stats(docker_stats)
+        print(
+            f"Peak Container Totals: active_shells={sh_cnt}, "
+            f"summed_cpu={tot_cpu:.1f}%, summed_ram={tot_mem:.1f} MiB"
+        )
         print("\nDocker stats snapshot:\n" + docker_stats)
 
     print("\n=== Issues detected ===")
@@ -671,17 +847,28 @@ def main():
     recorder = MetricsRecorder()
     mem_before = read_mem_available_mb()
     mem_min = mem_before
+    cpu_peak_pct = None
     stop_mem = threading.Event()
 
-    def mem_sampler():
-        nonlocal mem_min
+    def resource_sampler():
+        nonlocal mem_min, cpu_peak_pct
+        prev_cpu = read_cpu_jiffies()
         while not stop_mem.is_set():
             cur = read_mem_available_mb()
             if cur is not None and (mem_min is None or cur < mem_min):
                 mem_min = cur
+            cur_cpu = read_cpu_jiffies()
+            if prev_cpu is not None and cur_cpu is not None:
+                dt = cur_cpu[0] - prev_cpu[0]
+                di = cur_cpu[1] - prev_cpu[1]
+                if dt > 0:
+                    pct = round(100.0 * (1.0 - di / dt), 1)
+                    if cpu_peak_pct is None or pct > cpu_peak_pct:
+                        cpu_peak_pct = pct
+            prev_cpu = cur_cpu
             stop_mem.wait(0.5)
 
-    sampler = threading.Thread(target=mem_sampler, daemon=True)
+    sampler = threading.Thread(target=resource_sampler, daemon=True)
     sampler.start()
 
     print(
@@ -723,8 +910,18 @@ def main():
         args.with_shells,
         args.users,
         realistic=args.realistic,
+        cpu_peak_pct=cpu_peak_pct,
     )
-    print_report(snapshot, elapsed_s, mem_before, mem_min, mem_after, docker_stats, issues)
+    print_report(
+        snapshot,
+        elapsed_s,
+        mem_before,
+        mem_min,
+        mem_after,
+        docker_stats,
+        issues,
+        cpu_peak_pct=cpu_peak_pct,
+    )
 
     total_errors = sum(s["err"] for s in snapshot.values())
     sys.exit(1 if total_errors > 0 else 0)

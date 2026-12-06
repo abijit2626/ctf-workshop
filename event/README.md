@@ -79,9 +79,37 @@ Logged-in CTFd participants can open `http://<ip>:7681/shell/` for a browser ter
   - `10.10.10.10` = `recon`, `10.10.10.11` = `webapp`, `10.10.10.12` = `shell-launcher`, `10.10.10.128/25` = student shells.
   - On Linux hosts, `enable_icc=false` plus the `CTF-LAB-ISOLATION` chain (hooked into `DOCKER-USER` during `./event.sh up`, prompting once for `sudo`) allows student shells to reach only `10.10.10.10` and `10.10.10.11:5000`, and allows `10.10.10.12` to reach student `:7681` — dropping all student↔student and student→launcher traffic. Rules match strictly `-i br-ctf-lab -o br-ctf-lab` (never affect LAN ports or `ufw`/`firewalld`) and are removed by `./event.sh down`.
 - The LAN-facing `shell-launcher` runs non-root and read-only with **no** Docker socket mount and enforces same-origin `Origin` checks on WebSockets, `POST /shell/login`, and `POST /shell/stop`; only the internal-only `shell-spawner` (on `spawner-net`) touches `/var/run/docker.sock` and refuses any non-hardcoded container config.
-- **Inline `/shell/login`:** Logging in from `:7681/shell/` authenticates against CTFd server-side and redirects straight back to `/shell/` (instead of CTFd's `/challenges`). Rate-limited to 10 attempts/60s per client IP and blocked with `403` from `10.10.10.0/24`. *(If hosting behind a reverse proxy or Cloudflare Tunnel, update `shell_login` to key the rate limit on the forwarded IP header since `request.remote` will be shared.)*
+- **Inline `/shell/login`:** Logging in from `:7681/shell/` authenticates against CTFd server-side and redirects straight back to `/shell/` (instead of CTFd's `/challenges`). Rate-limited to 10 attempts/60s per `(IP, username)` + 120/60s per IP, and blocked with `403` from `10.10.10.0/24`.
 - Containers start on demand and are removed immediately on `exit`, closing the browser tab, or **Stop Terminal**; they are also reaped on CTFd sign-out, 15 minutes of inactivity, or 90 minutes max lifetime.
-- **Optional online hosting via Cloudflare Named Tunnel:** route `ctf.yourdomain.com/shell/*` -> `http://localhost:7681`, `ctf.yourdomain.com/*` -> `http://localhost:8000` (same hostname preserves CTFd's session cookie), and `portal.yourdomain.com/*` -> `http://localhost:5000` (with Bot Fight Mode / WAF off so `ch8`/`ch9` payloads aren't blocked). Because `recon` runs inside `ctf-lab-net`, students use `nmap -sT` / `nc` against `10.10.10.10` from their browser terminal without exposing raw TCP ports publicly.
+
+## Optional permanent Cloudflare Named Tunnel (8+ hours, fixed URLs)
+
+If you want permanent HTTPS links that stay identical all day (no local `cloudflared` install needed — runs via `docker-compose.tunnel.yml`):
+
+1. In Cloudflare Zero Trust -> **Networks** -> **Tunnels** -> **Create a tunnel** -> **Cloudflared**, copy the tunnel token (`eyJ...`).
+2. Add **3 Public Hostnames** in this exact order (specific `/shell/*` path rule first):
+   - `ctf.yourdomain.com` path `/shell/*` -> `http://shell-launcher:7681`
+   - `ctf.yourdomain.com` (no path) -> `http://ctfd:8000`
+   - `portal.yourdomain.com` (no path) -> `http://webapp:5000` *(disable Cloudflare WAF / Bot Fight Mode on `portal.yourdomain.com` so `ch8` SQLi & `ch9` XSS payloads aren't blocked)*.
+3. Add these lines to `event/.env`:
+   ```env
+   CLOUDFLARE_TUNNEL_TOKEN=eyJ...
+   CTFD_PUBLIC_URL=https://ctf.yourdomain.com
+   PORTAL_PUBLIC_URL=https://portal.yourdomain.com
+   ```
+4. Rebuild `shell-launcher` once (`docker compose build shell-launcher`), then run `./event.sh up` as usual. `event.sh` auto-detects `CLOUDFLARE_TUNNEL_TOKEN`, starts `cloudflared` (`restart: unless-stopped`), enables `REVERSE_PROXY=true` / `TRUST_PROXY_HEADERS=1` so each student keeps their own rate-limit bucket, and rewrites challenge links in CTFd to your HTTPS URLs. Because `recon` runs inside `ctf-lab-net`, students scan `10.10.10.10` from the browser terminal without exposing raw TCP ports publicly.
+
+### No domain? Zero-account Quick Tunnel
+
+If you don't own a domain or Cloudflare account, run:
+
+```bash
+cd event
+docker compose build shell-launcher
+./event.sh quick-tunnel
+```
+
+This starts `nginx:alpine` (combining CTFd `/` and shell `/shell/` onto one `trycloudflare.com` link so cookies work) plus a second `trycloudflare.com` link for the web portal (`:5000`), and automatically rewrites all challenge links in CTFd. Keep the host laptop awake (sleep disabled) — quick-tunnel URLs stay valid as long as the tunnel containers keep running, and if one ever restarts you can re-run `./event.sh quick-tunnel` to refresh CTFd links in seconds without losing scores.
 
 ## Service hardening
 

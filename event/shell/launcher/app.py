@@ -24,11 +24,13 @@ DISCONNECT_GRACE_SEC = int(os.environ.get("DISCONNECT_GRACE_SEC", "10"))
 IDLE_TIMEOUT_SEC = int(os.environ.get("IDLE_TIMEOUT_SEC", "900"))
 MAX_LIFETIME_SEC = int(os.environ.get("MAX_LIFETIME_SEC", "5400"))
 REAPER_INTERVAL_SEC = int(os.environ.get("REAPER_INTERVAL_SEC", "30"))
+TRUST_PROXY_HEADERS = os.environ.get("TRUST_PROXY_HEADERS", "") == "1"
 
 ALLOWED_SUBPATHS = {"", "token", "ws"}
 AUTH_ERROR = object()
 STUDENT_NET = ipaddress.ip_network("10.10.10.0/24")  # ctf-lab-net; workspaces never need /shell/login
 LOGIN_MAX_ATTEMPTS = 10
+LOGIN_IP_MAX_ATTEMPTS = 120
 LOGIN_WINDOW_SEC = 60
 
 
@@ -230,6 +232,18 @@ def _check_same_origin(request):
         raise web.HTTPForbidden(text="Cross-origin request blocked.")
 
 
+def _client_ip(request):
+    remote = request.remote or ""
+    if TRUST_PROXY_HEADERS:
+        cf_ip = request.headers.get("CF-Connecting-IP", "").strip()
+        if cf_ip:
+            return cf_ip
+        xff = request.headers.get("X-Forwarded-For", "").split(",")[0].strip()
+        if xff:
+            return xff
+    return remote
+
+
 def _page_shell(title, body):
     return web.Response(
         text=(
@@ -313,8 +327,8 @@ def create_app(*, spawner=None, auth_fn=None, manager=None):
         return resp
 
     app = web.Application(middlewares=[security_headers])
-    # shortcut: keyed on client IP; behind a reverse proxy/tunnel all users share one IP, so key on the forwarded IP before hosting that way.
-    login_attempts: dict[str, list[float]] = {}
+    login_attempts: dict[tuple[str, str], list[float]] = {}
+    login_ip_attempts: dict[str, list[float]] = {}
 
     async def default_auth(cookie):
         if not cookie:
@@ -392,15 +406,19 @@ def create_app(*, spawner=None, auth_fn=None, manager=None):
             from_student_shell = False
         if from_student_shell:
             raise web.HTTPForbidden(text="Log in from your own browser, not from the workspace.")
-        if _rate_limited(login_attempts, remote, time.monotonic()):
-            resp = _login_page(request, "Too many login attempts. Wait a minute and try again.")
-            resp.set_status(429)
-            return resp
         form = await request.post()
         name = str(form.get("name", "")).strip()
         password = str(form.get("password", ""))
         if not name or not password:
             return _login_page(request, "Enter your CTFd username and password.")
+        now = time.monotonic()
+        rl_ip = _client_ip(request)
+        if _rate_limited(login_ip_attempts, rl_ip, now, limit=LOGIN_IP_MAX_ATTEMPTS) or _rate_limited(
+            login_attempts, (rl_ip, name.lower()), now, limit=LOGIN_MAX_ATTEMPTS
+        ):
+            resp = _login_page(request, "Too many login attempts. Wait a minute and try again.")
+            resp.set_status(429)
+            return resp
         try:
             async with app["http_client"].get(
                 f"{CTFD_URL}/login",

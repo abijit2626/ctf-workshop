@@ -208,9 +208,23 @@ class CTFdClient:
         return parsed
 
 
+def render_description(raw_desc, server_ip, portal_url=None, shell_url=None):
+    desc = raw_desc
+    if portal_url:
+        desc = desc.replace("http://<SERVER_IP>:5000", portal_url.rstrip("/"))
+    if shell_url:
+        desc = desc.replace("http://<SERVER_IP>:7681/shell/", shell_url.rstrip("/") + "/")
+    return desc.replace("<SERVER_IP>", server_ip).strip()
+
+
 def main():
     server_ip = sys.argv[1] if len(sys.argv) > 1 else "localhost"
     ctfd_url = sys.argv[2] if len(sys.argv) > 2 else "http://localhost:8000"
+    portal_url = os.environ.get("PORTAL_PUBLIC_URL", "").strip() or None
+    ctfd_public_url = os.environ.get("CTFD_PUBLIC_URL", "").strip() or None
+    shell_url = os.environ.get("SHELL_PUBLIC_URL", "").strip() or (
+        f"{ctfd_public_url.rstrip('/')}/shell/" if ctfd_public_url else None
+    )
 
     with open(CHALLENGES_YML, "r", encoding="utf-8") as f:
         challenges = yaml.safe_load(f)["challenges"]
@@ -229,7 +243,9 @@ def main():
 
     for ch in challenges:
         title = ch["title"]
-        desc = ch["description"].replace("<SERVER_IP>", server_ip).strip()
+        desc = render_description(
+            ch["description"], server_ip, portal_url=portal_url, shell_url=shell_url
+        )
         if title in existing:
             chal_id = existing[title]
             client.api_json(
