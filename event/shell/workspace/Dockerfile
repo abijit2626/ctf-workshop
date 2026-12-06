@@ -28,8 +28,7 @@ RUN chmod -R a-w /challenges \
        'export USER="${CTF_USER:-player}"' \
        'export LOGNAME="${CTF_USER:-player}"' \
        'export PS1="${USER}@\h:\w\$ "' \
-       'echo "TinkerHub CTF Workspace | Recon target: recon | Challenge files: /challenges"' \
-       'echo "Use: nmap -sT -p 2000-9300 recon   or   nc recon <port>"' \
+       'echo "TinkerHub CTF Workspace | Target IP: 10.10.10.10 | Challenge files: /challenges"' \
        > /etc/profile.d/ctf.sh
 
 USER player

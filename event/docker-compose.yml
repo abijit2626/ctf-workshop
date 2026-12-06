@@ -2,6 +2,13 @@ services:
   recon:
     build: ./recon
     restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    pids_limit: 1024
     ports:
       - "2121:2121"
       - "9200:9200"
@@ -10,17 +17,26 @@ services:
       - "4444:4444"
       - "8080:8080"
     networks:
-      - default
-      - lab-net
+      default:
+      lab-net:
+        ipv4_address: 10.10.10.10
 
   webapp:
     build: ./webapp
     restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    pids_limit: 256
     ports:
       - "5000:5000"
     networks:
-      - default
-      - lab-net
+      default:
+      lab-net:
+        ipv4_address: 10.10.10.11
 
   ctfd:
     image: ctfd/ctfd:latest
@@ -61,7 +77,7 @@ services:
       - --wait_timeout=28800
       - --log-warnings=0
     volumes:
-      - ctfd-db:/var/lib/mysql
+      - ${CTFD_DB_DIR:-./.data/mysql}:/var/lib/mysql
     networks:
       - ctfd-net
     healthcheck:
@@ -105,9 +121,10 @@ services:
     ports:
       - "7681:7681"
     networks:
-      - default
-      - lab-net
-      - spawner-net
+      default:
+      lab-net:
+        ipv4_address: 10.10.10.12
+      spawner-net:
     environment:
       - CTFD_URL=http://ctfd:8000
       - SPAWNER_URL=http://shell-spawner:7682
@@ -121,10 +138,16 @@ networks:
   lab-net:
     name: ctf-lab-net
     internal: true
+    driver_opts:
+      com.docker.network.bridge.name: br-ctf-lab
+      com.docker.network.bridge.enable_icc: "false"
+    ipam:
+      config:
+        - subnet: 10.10.10.0/24
+          ip_range: 10.10.10.128/25
   spawner-net:
     internal: true
 
 volumes:
-  ctfd-db:
   ctfd-uploads:
   ctfd-logs:

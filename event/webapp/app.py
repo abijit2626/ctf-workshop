@@ -34,10 +34,20 @@ DB_PATH = "file:tinkerdb?mode=memory&cache=shared"
 _keepalive = sqlite3.connect(DB_PATH, uri=True)  # keeps the in-memory db alive for app lifetime
 
 
+MAX_SQL_PROGRESS_CALLS = 200  # x1000 SQLite VM steps; aborts runaway injected queries
+
+
 def get_db():
     if "db" not in g:
         g.db = sqlite3.connect(DB_PATH, uri=True)
         g.db.execute("PRAGMA query_only = ON")
+        calls = [0]
+
+        def over_budget():
+            calls[0] += 1
+            return calls[0] > MAX_SQL_PROGRESS_CALLS
+
+        g.db.set_progress_handler(over_budget, 1000)
     return g.db
 
 

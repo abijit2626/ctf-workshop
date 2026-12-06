@@ -165,6 +165,17 @@ def main():
     check("webapp reachable", wait_for_web())
     check("CTFd reachable", wait_for_ctfd())
     check("shell launcher reachable", wait_for_shell())
+    req = urllib.request.Request(SHELL_BASE + "/shell/")
+    req.add_header("Cookie", "role=user")
+    try:
+        with urllib.request.urlopen(req, timeout=5) as r:
+            shell_unauth = r.read().decode("utf-8", errors="replace")
+        check(
+            "shell launcher prompts login on non-CTFd cookie",
+            "Sign in required" in shell_unauth and "/shell/login" in shell_unauth,
+        )
+    except Exception as e:
+        check("shell launcher prompts login on non-CTFd cookie", False, str(e))
     for port in (2121, 9200, 7331, 2100, 4444, 8080):
         probe = b"GET / HTTP/1.1\r\nHost: probe\r\n\r\n" if port == 8080 else None
         check(f"recon port {port} reachable", wait_for_port(port, probe=probe))

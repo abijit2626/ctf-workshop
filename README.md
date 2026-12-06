@@ -30,13 +30,16 @@ cd demo && ./demo.sh up
 
 ### `event/` — the full event
 
-Three rounds: network recon (4), web exploitation (9), steganography (5).
+Three rounds: network recon (4), web exploitation (9), steganography (5),
+bundled with a 45+ participant CTFd scoreboard (`:8000`), web portal (`:5000`),
+and an isolated per-user browser CLI workspace (`:7681/shell/`).
 Participant-facing descriptions, point values, flags and tiered hints live in
 `event/ctfd-import/challenges.yml`; organiser solve-steps are in
 `event/ANSWERS.md`.
 
 ```bash
-cd event && ./event.sh up
+cd event && ./event.sh prepare   # once online: pull CTFd/DB/Redis + build images
+cd event && ./event.sh up        # offline-safe: start stack, test, sync CTFd
 ```
 
 Per-round setup, firewall rules for the lab network, and the pre-event
@@ -51,25 +54,44 @@ These shaped almost every technical decision in the repo:
 - **One command to stand up.** `./event.sh up` builds, starts, tests, and
   prints the LAN IP and ports to hand to participants — auto-detected from
   the host's network route, not `localhost`.
-- **Self-testing.** 38 automated checks validate all 18 flags at startup:
-  recon banners and protocols, every web bug, every stego file. If any check
-  fails it says so and refuses to print "ready" — nobody wants to find a
-  broken challenge with a room full of people waiting.
-- **Resettable.** Everything is stateless, so `./event.sh reset` returns to a
-  clean state instantly — between practice runs, or after a participant
-  breaks a stateful challenge.
+- **Self-testing.** Automated startup self-tests (`event/selftest.py`)
+  validate all 18 flags, CTFd reachability, and the browser shell launcher
+  before printing ready — nobody wants to find a broken challenge with a room
+  full of people waiting.
+- **Resettable.** `./event.sh reset` restarts `recon` and `webapp` back to a
+  clean state while preserving CTFd accounts and scores in `event/.data/mysql`;
+  `./event.sh wipe` clears everything for a fresh run.
 - **Scoped vulnerabilities.** The web app is vulnerable only in the ways the
   challenges require: no unintended extra bugs, and no hardening that would
   block an intended solution.
 
 ## Delivery
 
-Challenges are served through self-hosted [CTFd](https://docs.ctfd.io/) on
-the isolated lab network. `event/ctfd-import/challenges.yml` is a structured
-source of truth for entering them (title, category, description, points,
-flag, hints and hint costs) rather than a native CTFd export — that format is
-version-specific and can fail silently on import, which is a bad thing to
-discover on event day.
+Challenges are served through a bundled [CTFd](https://docs.ctfd.io/) + MariaDB +
+Redis stack in `event/docker-compose.yml`. `event/ctfd-import/challenges.yml` is
+the single source of truth (title, category, description, points, flag, hints
+and hint costs), and `event/ctfd-import/import_ctfd.py` automatically imports or
+updates all 18 challenges (substituting `<SERVER_IP>` and attaching stego
+files) during `./event.sh up`.
+
+## What's new on `test`
+
+- **Bundled 45+ CTFd stack + disk DB:** Runs CTFd (4 Gunicorn workers), Redis,
+  and MariaDB persisted on disk at `event/.data/mysql` (override via
+  `CTFD_DB_DIR`), with automatic challenge import/sync.
+- **Isolated browser CLI (`:7681/shell/`):** Gives each logged-in participant a
+  locked-down container (`nmap`, `nc`, `curl`, `exiftool`, `strings`, `file`,
+  `python3`, `/challenges`) via an internal-only `shell-spawner` (only service
+  touching `/var/run/docker.sock`) and inline `/shell/login` returning straight
+  to `/shell/`.
+- **Static recon target IP (`10.10.10.10`):** Round 1 descriptions, terminal
+  header, and workspace MOTD use `10.10.10.10` with leaked `nmap`/`nc` clues
+  removed so paid hints stay meaningful.
+- **Student isolation & hardening:** `br-ctf-lab` (`enable_icc=false` +
+  `CTF-LAB-ISOLATION` `iptables` chain) blocks student-to-student scanning/pinging;
+  `recon` caps at 128 connections/port, `webapp` aborts runaway `ch8` SQLite
+  queries, both run non-root/read-only/resource-capped, and `/shell/login`
+  rate-limits at 10 attempts/60s per IP.
 
 ## Spoiler warning
 

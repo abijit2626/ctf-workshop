@@ -23,10 +23,9 @@ challenges:
       TinkerCorp accidentally left some internal services reachable on the
       network. Find them, connect, and see what they're leaking.
 
-      Target: `<SERVER_IP>` (see event announcement for the actual address)
+      Target: `10.10.10.10`
 
-      Browser terminal: [Open your CLI workspace](http://<SERVER_IP>:7681/shell/) — target is `recon` (e.g. `nmap -sT -p 2000-9300 recon`)
-      Own terminal: target is `<SERVER_IP>`
+      [Open browser terminal](http://<SERVER_IP>:7681/shell/)
     hints:
       - cost: 5
         content: >
@@ -51,10 +50,9 @@ challenges:
       One of the open ports speaks a file-transfer protocol that doesn't
       require a real password.
 
-      Target: `<SERVER_IP>`, port `2100`
+      Target: `10.10.10.10`, port `2100`
 
-      Browser terminal: [Open your CLI workspace](http://<SERVER_IP>:7681/shell/) — target is `recon`, port `2100`
-      Own terminal: target is `<SERVER_IP>`, port `2100`
+      [Open browser terminal](http://<SERVER_IP>:7681/shell/)
     hints:
       - cost: 5
         content: >
@@ -78,10 +76,9 @@ challenges:
       A service on this port is waiting for a specific phrase. Someone at
       TinkerCorp has a bad memory and may have written it down nearby.
 
-      Target: `<SERVER_IP>`, port `4444`
+      Target: `10.10.10.10`, port `4444`
 
-      Browser terminal: [Open your CLI workspace](http://<SERVER_IP>:7681/shell/) — target is `recon`, port `4444`
-      Own terminal: target is `<SERVER_IP>`, port `4444`
+      [Open browser terminal](http://<SERVER_IP>:7681/shell/)
     hints:
       - cost: 5
         content: >
@@ -105,10 +102,9 @@ challenges:
       This looks like an ordinary web server, but it responds differently
       depending on which hostname you claim to be visiting.
 
-      Target: `http://<SERVER_IP>:8080`
+      Target: `http://10.10.10.10:8080`
 
-      Browser terminal: [Open your CLI workspace](http://<SERVER_IP>:7681/shell/) — target is `http://recon:8080`
-      Own terminal: target is `http://<SERVER_IP>:8080`
+      [Open browser terminal](http://<SERVER_IP>:7681/shell/)
     hints:
       - cost: 10
         content: >

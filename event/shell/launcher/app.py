@@ -9,7 +9,9 @@ import asyncio
 import contextlib
 from dataclasses import dataclass, field
 import html
+import ipaddress
 import os
+import re
 import time
 from urllib.parse import urlsplit
 
@@ -25,6 +27,18 @@ REAPER_INTERVAL_SEC = int(os.environ.get("REAPER_INTERVAL_SEC", "30"))
 
 ALLOWED_SUBPATHS = {"", "token", "ws"}
 AUTH_ERROR = object()
+STUDENT_NET = ipaddress.ip_network("10.10.10.0/24")  # ctf-lab-net; workspaces never need /shell/login
+LOGIN_MAX_ATTEMPTS = 10
+LOGIN_WINDOW_SEC = 60
+
+
+def _rate_limited(store, key, now, limit=LOGIN_MAX_ATTEMPTS, window=LOGIN_WINDOW_SEC):
+    recent = [t for t in store.get(key, []) if now - t < window]
+    limited = len(recent) >= limit
+    if not limited:
+        recent.append(now)
+    store[key] = recent
+    return limited
 
 
 class CapacityError(Exception):
@@ -228,6 +242,9 @@ def _page_shell(title, body):
             "a.btn,button{background:#2d6cdf;color:#fff;border:0;padding:6px 12px;border-radius:4px;cursor:pointer;text-decoration:none;font-size:13px}"
             "button.stop{background:#b83232} iframe{border:0;flex:1;width:100%;height:100%}"
             ".card{max-width:480px;margin:80px auto;padding:24px;background:#1b1b1b;border:1px solid #333;border-radius:8px}"
+            "label{display:block;margin:10px 0 4px;font-size:13px}"
+            "input{width:100%;box-sizing:border-box;padding:8px;background:#111;color:#eee;border:1px solid #444;border-radius:4px}"
+            ".err{color:#ff6b6b;font-size:13px} .muted{color:#aaa;font-size:13px;margin-top:14px} .muted a{color:#6ea8fe}"
             "</style></head><body>"
             f"{body}</body></html>"
         ),
@@ -235,11 +252,40 @@ def _page_shell(title, body):
     )
 
 
-def _login_url(request):
+def _ctfd_url(request, path="/login"):
     host = request.host.split(":")[0] or "localhost"
     if request.url.port in (None, 80, 443):
-        return "/login"
-    return f"http://{host}:8000/login"
+        return path
+    return f"http://{host}:8000{path}"
+
+
+def _extract_nonce(page_html):
+    for pat in (
+        r'<input[^>]*name=["\']nonce["\'][^>]*value=["\']([^"\']+)["\']',
+        r'<input[^>]*value=["\']([^"\']+)["\'][^>]*name=["\']nonce["\']',
+    ):
+        m = re.search(pat, page_html)
+        if m:
+            return m.group(1)
+    return None
+
+
+def _login_page(request, error=""):
+    reg_href = html.escape(_ctfd_url(request, "/register"))
+    err_html = f"<p class='err'>{html.escape(error)}</p>" if error else ""
+    return _page_shell(
+        "TinkerHub CTF Terminal",
+        "<div class='card'><h2>Sign in required</h2>"
+        "<p>Log in with your CTFd account to start your personal terminal.</p>"
+        f"{err_html}"
+        "<form method='post' action='/shell/login'>"
+        "<label>Username or Email<input name='name' required autofocus autocomplete='username'></label>"
+        "<label>Password<input name='password' type='password' required autocomplete='current-password'></label>"
+        "<p style='margin-top:16px'><button type='submit'>Sign in</button></p>"
+        "</form>"
+        f"<p class='muted'>No account yet? <a href='{reg_href}'>Register on CTFd</a></p>"
+        "</div>",
+    )
 
 
 async def _relay_ws(src, dst, on_msg):
@@ -267,6 +313,8 @@ def create_app(*, spawner=None, auth_fn=None, manager=None):
         return resp
 
     app = web.Application(middlewares=[security_headers])
+    # shortcut: keyed on client IP; behind a reverse proxy/tunnel all users share one IP, so key on the forwarded IP before hosting that way.
+    login_attempts: dict[str, list[float]] = {}
 
     async def default_auth(cookie):
         if not cookie:
@@ -275,9 +323,13 @@ def create_app(*, spawner=None, auth_fn=None, manager=None):
             async with app["http_client"].get(
                 f"{CTFD_URL}/api/v1/users/me",
                 headers={"Cookie": cookie},
+                allow_redirects=False,
                 timeout=aiohttp.ClientTimeout(total=3),
             ) as resp:
-                if resp.status in (401, 403):
+                if resp.status in (401, 403) or (
+                    resp.status in (301, 302, 303, 307, 308)
+                    and "/login" in resp.headers.get("Location", "")
+                ):
                     return None
                 if resp.status != 200:
                     return AUTH_ERROR
@@ -312,13 +364,7 @@ def create_app(*, spawner=None, auth_fn=None, manager=None):
                 "<p>Could not verify your session right now. Please refresh in a few seconds.</p></div>",
             )
         if not isinstance(user, dict):
-            login_href = html.escape(_login_url(request))
-            return _page_shell(
-                "TinkerHub CTF Terminal",
-                "<div class='card'><h2>Sign in required</h2>"
-                "<p>Log into CTFd first so your personal terminal can be started.</p>"
-                f"<p><a class='btn' href='{login_href}'>Go to CTFd Login</a></p></div>",
-            )
+            return _login_page(request)
         if request.query.get("stopped") == "1":
             return _page_shell(
                 "Terminal Stopped",
@@ -330,12 +376,72 @@ def create_app(*, spawner=None, auth_fn=None, manager=None):
         return _page_shell(
             "TinkerHub CTF Terminal",
             f"<header><strong>{uname}</strong>"
-            "<span>Target: <code>recon</code></span>"
+            "<span>Target: <code>10.10.10.10</code></span>"
             "<span>Files: <code>/challenges</code></span>"
             "<form class='grow' method='post' action='/shell/stop'>"
             "<button class='stop' type='submit'>Stop Terminal</button></form></header>"
             "<iframe src='/shell/term/'></iframe>",
         )
+
+    async def shell_login(request):
+        _check_same_origin(request)
+        remote = request.remote or ""
+        try:
+            from_student_shell = ipaddress.ip_address(remote) in STUDENT_NET
+        except ValueError:
+            from_student_shell = False
+        if from_student_shell:
+            raise web.HTTPForbidden(text="Log in from your own browser, not from the workspace.")
+        if _rate_limited(login_attempts, remote, time.monotonic()):
+            resp = _login_page(request, "Too many login attempts. Wait a minute and try again.")
+            resp.set_status(429)
+            return resp
+        form = await request.post()
+        name = str(form.get("name", "")).strip()
+        password = str(form.get("password", ""))
+        if not name or not password:
+            return _login_page(request, "Enter your CTFd username and password.")
+        try:
+            async with app["http_client"].get(
+                f"{CTFD_URL}/login",
+                allow_redirects=False,
+                timeout=aiohttp.ClientTimeout(total=5),
+            ) as init_resp:
+                init_html = await init_resp.text()
+                init_cookies = init_resp.headers.getall("Set-Cookie", [])
+            nonce = _extract_nonce(init_html)
+            if not nonce or not init_cookies:
+                return _page_shell(
+                    "TinkerHub CTF Terminal",
+                    "<div class='card'><h2>CTFd temporarily busy</h2>"
+                    "<p>Could not start login right now. Please refresh in a few seconds.</p></div>",
+                )
+            cookie_hdr = "; ".join(c.split(";", 1)[0] for c in init_cookies)
+            async with app["http_client"].post(
+                f"{CTFD_URL}/login",
+                headers={"Cookie": cookie_hdr},
+                data={"name": name, "password": password, "nonce": nonce, "_submit": "Submit"},
+                allow_redirects=False,
+                timeout=aiohttp.ClientTimeout(total=5),
+            ) as login_resp:
+                if login_resp.status in (301, 302, 303, 307, 308):
+                    out = web.Response(status=302, headers={"Location": "/shell/"})
+                    for sc in login_resp.headers.getall("Set-Cookie", []) or init_cookies:
+                        out.headers.add("Set-Cookie", sc)
+                    return out
+                if login_resp.status == 200:
+                    return _login_page(request, "Invalid username or password.")
+                return _page_shell(
+                    "TinkerHub CTF Terminal",
+                    "<div class='card'><h2>CTFd temporarily busy</h2>"
+                    "<p>Could not verify your login right now. Please try again.</p></div>",
+                )
+        except Exception:
+            return _page_shell(
+                "TinkerHub CTF Terminal",
+                "<div class='card'><h2>CTFd temporarily busy</h2>"
+                "<p>Could not reach CTFd right now. Please try again.</p></div>",
+            )
 
     async def shell_stop(request):
         _check_same_origin(request)
@@ -418,12 +524,15 @@ def create_app(*, spawner=None, auth_fn=None, manager=None):
     app.router.add_get("/", redirect_root)
     app.router.add_get("/shell", redirect_root)
     app.router.add_get("/shell/", shell_home)
+    app.router.add_post("/shell/login", shell_login)
     app.router.add_post("/shell/stop", shell_stop)
     app.router.add_get("/shell/term", redirect_term)
     app.router.add_get("/shell/term/{subpath:.*}", proxy_term)
 
     async def start_background(app):
-        app["http_client"] = aiohttp.ClientSession()
+        # Disable cookie persistence on the shared proxy client so CTFd's Set-Cookie
+        # responses (e.g. anonymous 302 sessions) never overwrite caller cookies.
+        app["http_client"] = aiohttp.ClientSession(cookie_jar=aiohttp.DummyCookieJar())
 
         async def loop():
             while True:
