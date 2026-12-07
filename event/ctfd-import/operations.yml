@@ -4,8 +4,8 @@
 # story-free single-skill practice. Operations chain those skills into longer
 # missions inside one fictional company, TinkerCorp.
 #
-# Story: players are new field agents of SHADOWLINE. Handler: Kestrel. Inside
-# source at TinkerCorp: Wren. TinkerCorp hides "Project Nightingale".
+# Story: players are new field agents of Blackbox. Handler: Mira. Inside
+# source at TinkerCorp: an unnamed insider. TinkerCorp hides "Project Nightingale".
 # All names, people and data are fictional.
 #
 # Structure:
@@ -21,9 +21,9 @@
 # Per stage: title, description, three free hints (beginner-friendly), a flag,
 # and optionally the fragment it reveals. Edit, then: docker compose restart board
 
-agency: "SHADOWLINE"
-handler: "Kestrel"
-source: "Wren"
+agency: "Blackbox"
+handler: "Mira"
+source: "the insider"
 
 sets:
 
@@ -39,7 +39,7 @@ sets:
       flag: "flag{th3_n3st_1s_0p3n}"
       ending_title: "INFILTRATION COMPLETE"
       ending_body: >
-        You are inside TinkerCorp with admin access and nobody noticed. Kestrel
+        You are inside TinkerCorp with admin access and nobody noticed. Mira
         says: "Good. Now the part they don't put in the brochure. There's an
         'ops server' they keep off the network, and a project with a bird's
         name. Rest up, agent. Set 2 is where it gets interesting."
@@ -50,11 +50,11 @@ sets:
         codename: "OPENING MOVE"
         est_minutes: 45
         briefing: >
-          Agent, this is Kestrel. Welcome to SHADOWLINE. Our source inside
-          TinkerCorp, codename Wren, has left a dead drop on the company's
+          Agent, this is Mira. Welcome to Blackbox. We have an insider at
+          TinkerCorp, and they have left a dead drop on the company's
           systems. Your job: get inside TinkerCorp's staff intranet as a real
           employee, quietly. No smashing doors. We walk in the front wearing a
-          lanyard. Wren is brave but leaves a mess, so read everything.
+          lanyard. Our insider is brave but leaves a mess, so read everything.
         target: >
           One host. A corporate file share (a plain text service you can talk
           to with `nc`) and a staff intranet (a website). Scan the host to
@@ -89,9 +89,9 @@ sets:
           - title: "The dead drop"
             description: >
               On the file share, log in anonymously and list the files. One is
-              named like a boring weather report but is actually Wren's
+              named like a boring weather report but is actually the insider's
               message, scrambled twice. Unwrap it to read it. It names your way
-              in and proves the drop is really Wren's.
+              in and proves the drop really came from the insider.
             hints:
               - cost: 0
                 content: >
@@ -101,18 +101,18 @@ sets:
               - cost: 0
                 content: >
                   Same trick as "The Agent's Cipher": it is Base64, then ROT13.
-                  Undo in that order. The message is Wren's; read it fully.
+                  Undo in that order. The message is from your insider; read it fully.
               - cost: 0
                 content: >
                   `base64 -d weather_report.txt | tr 'A-Za-z' 'N-ZA-Mn-za-m'`.
-                  The flag is Wren's "channel check" line. Note the recruit's
+                  The flag is the insider's "channel check" line. Note the recruit's
                   name and employee number for later.
             flag: "flag{d34d_dr0p_r0t_47}"
             fragment: "[1/4] THE"
 
           - title: "The cover story"
             description: >
-              Wren's note points at the IT onboarding sheet and a leaked
+              The insider's note points at the IT onboarding sheet and a leaked
               security dossier, both on the share. The onboarding sheet explains
               how first-day passwords and usernames are built. The dossier is
               mostly blacked out, but one black bar was done badly and hides the
@@ -145,7 +145,7 @@ sets:
                 content: >
                   You already have the login address from the dossier. The
                   intranet's `robots.txt` lists it too, and the home page source
-                  has a note from Wren about a "side door".
+                  has a note from your insider about a "side door".
               - cost: 0
                 content: >
                   Build the recruit's login from the onboarding rule: username
@@ -153,7 +153,7 @@ sets:
                   number. Older staff changed theirs; the recruit has not.
               - cost: 0
                 content: >
-                  Sign in as `meera.nair` with password `Tinker@2047`. The
+                  Sign in as `divya.nair` with password `Tinker@2047`. The
                   welcome token on your profile is the flag.
             flag: "flag{s1d3_d00r_w1d3_0p3n}"
             fragment: "[2/4] NEST"

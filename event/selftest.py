@@ -57,7 +57,7 @@ EXPECTED = {
 # The story lives only in the board's Operations section. None of these may
 # appear anywhere a prerequisite challenge shows text or files.
 # The story campaign uses these names. Prerequisites must stay free of them.
-STORY_WORDS = ("SHADOWLINE", "Kestrel", "Wren")
+STORY_WORDS = ("Blackbox", "Mira", "Nightingale")
 
 results = []
 BASE_DIR = __file__.rsplit("/", 1)[0] or "."
@@ -441,7 +441,7 @@ def main():
     except Exception:
         decoded = ""
     check("dead drop is Base64 then ROT13", "flag{d34d_dr0p_r0t_47}" in decoded)
-    check("dead drop names the recruit", "Meera Nair" in decoded and "2047" in decoded)
+    check("dead drop names the recruit", "Divya Nair" in decoded and "2047" in decoded)
     check("dead drop flag not readable before decoding", "flag{d34d_dr0p_r0t_47}" not in drop)
     dossier = raw_tcp_exchange(FS, ["USER anonymous\r\n", "PASS x\r\n", "RETR security_dossier.html\r\n", "QUIT\r\n"])
     check("dossier fake redaction leaks the login path", "/staff-portal-login" in dossier)
@@ -472,13 +472,13 @@ def main():
         robots = urllib.request.urlopen(INTRA + "/robots.txt", timeout=5).read().decode()
         check("intranet robots.txt discloses the login path", "/staff-portal-login" in robots)
 
-        # Op1 S4: only Meera's unchanged default works
+        # Op1 S4: only Divya's unchanged default works
         other = intranet_session()
         bad = post(other, "/staff-portal-login", {"username": "nadia.oommen", "password": "Tinker@2046"})
         check("intranet rejects a changed-password account", "Login failed" in bad)
-        meera = intranet_session()
-        portal = post(meera, "/staff-portal-login", {"username": "meera.nair", "password": "Tinker@2047"})
-        check("intranet: Meera's default password logs in (side door)", "flag{s1d3_d00r_w1d3_0p3n}" in portal)
+        divya = intranet_session()
+        portal = post(divya, "/staff-portal-login", {"username": "divya.nair", "password": "Tinker@2047"})
+        check("intranet: Divya's default password logs in (side door)", "flag{s1d3_d00r_w1d3_0p3n}" in portal)
 
         # Op2 S1: IDOR needs login, then exposes the admin
         try:
@@ -487,7 +487,7 @@ def main():
         except urllib.error.HTTPError as e:
             unauth = e.code == 401
         check("intranet API requires login", unauth)
-        admin_json = get(meera, "/api/employees/2041")
+        admin_json = get(divya, "/api/employees/2041")
         check("intranet IDOR exposes the admin record + flag", "flag{1d0r_f1nds_th3_adm1n}" in admin_json and "Administrator" in admin_json)
 
         # Op2 S2: EXIF on the admin photo
@@ -499,9 +499,9 @@ def main():
         check("admin selfie EXIF leaks the ticket + flag", "4471" in exif and "flag{3x1f_s3lf13_l34ks}" in exif)
 
         # Op2 S3: SQLi in the helpdesk
-        scoped = get(meera, "/helpdesk?" + urllib.parse.urlencode({"q": "laptop"}))
+        scoped = get(divya, "/helpdesk?" + urllib.parse.urlencode({"q": "laptop"}))
         check("helpdesk normal search is scoped to the user", "4471" not in scoped)
-        injected = get(meera, "/helpdesk?" + urllib.parse.urlencode({"q": "%' OR '1'='1' -- "}))
+        injected = get(divya, "/helpdesk?" + urllib.parse.urlencode({"q": "%' OR '1'='1' -- "}))
         check("helpdesk SQLi reveals ticket #4471 + flag", "4471" in injected and "flag{sql1_r34ds_4ll_t1ck3ts}" in injected)
         check("helpdesk SQLi leaks the admin temp password", "Helpdesk-Temp-4471" in injected)
 

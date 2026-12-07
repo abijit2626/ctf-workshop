@@ -204,8 +204,8 @@ open it.
 ## Operations - Set 1: Infiltration (story campaign)
 
 Operations are at `http://<ip>:8000/operations`. They chain prerequisite
-skills into one story inside TinkerCorp (agency SHADOWLINE, handler Kestrel,
-source Wren). Set 1 = Op 1 + Op 2; four fragments combine into the set flag.
+skills into one story inside TinkerCorp (agency Blackbox, handler Mira,
+an unnamed insider). Set 1 = Op 1 + Op 2; four fragments combine into the set flag.
 All target files are built by `python3 corp/generate_corp.py` (needs Pillow).
 
 Two shared targets (both on the event host):
@@ -218,7 +218,7 @@ Two shared targets (both on the event host):
 2. **The dead drop** - `flag{d34d_dr0p_r0t_47}`  (fragment [1/4] THE)
    `nc <ip> 10021`, then `USER anonymous` / `PASS x` / `LIST` /
    `RETR weather_report.txt`. Decode: `base64 -d | tr 'A-Za-z' 'N-ZA-Mn-za-m'`.
-   Wren's note names recruit Meera Nair, employee 2047.
+   The insider's note names recruit Divya Nair, employee 2047.
 3. **The cover story** - `flag{r3d4ct10n_str1k3s_ag41n}`
    `RETR IT_onboarding.txt` (username = firstname.lastname; first-day password
    = `Tinker@` + employee number). `RETR security_dossier.html`, open it, and
@@ -226,7 +226,7 @@ Two shared targets (both on the event host):
    and the flag.
 4. **The side door** - `flag{s1d3_d00r_w1d3_0p3n}`  (fragment [2/4] NEST)
    Intranet home hides the login; `robots.txt` and a source comment reveal
-   `/staff-portal-login`. Log in `meera.nair` / `Tinker@2047` (only her
+   `/staff-portal-login`. Log in `divya.nair` / `Tinker@2047` (only her
    unchanged default still works). The welcome token is the flag.
 
 ### Op 2 "Night Shift"

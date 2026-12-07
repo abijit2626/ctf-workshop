@@ -42,16 +42,16 @@ def write(path, text):
 # the Agent's Cipher prerequisite). The order matters: Base64 first.
 
 DEAD_DROP = f"""\
-Kestrel - Wren here. Writing fast, the cleaner is doing her rounds.
+Mira - it's your insider. Writing fast, the cleaner is doing her rounds.
 
-Your way in is a new recruit: Meera Nair, employee number 2047. She started
+Your way in is a new recruit: Divya Nair, employee number 2047. She started
 Monday. Like every new starter, she has not changed her first-day password,
 and she will not for weeks. Read the IT onboarding note on this same share -
 it spells out exactly how those passwords are built.
 
-Usernames here are firstname.lastname, all lowercase. Hers is meera.nair.
+Usernames here are firstname.lastname, all lowercase. Hers is divya.nair.
 
-Get in as Meera and act bored. A junior designer who complains about meetings
+Get in as Divya and act bored. A junior designer who complains about meetings
 is invisible. That is the whole tradecraft.
 
 Channel check, so you know this drop is really mine: {FLAG_DEAD_DROP}
@@ -59,7 +59,7 @@ Channel check, so you know this drop is really mine: {FLAG_DEAD_DROP}
 Also, the canteen biryani is a trap. Looks incredible. Ask yourself why a
 gadget company has an award-winning biryani. Do not eat the biryani.
 
-- Wren
+- your insider
 """
 
 

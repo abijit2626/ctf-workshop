@@ -6,7 +6,7 @@ the Operations storyline. Offline, stdlib + Flask only.
 
 Chain (Op 1 side door, then Op 2 escalation):
   * home page has no login link; robots.txt + a source comment reveal it
-  * only Meera's unchanged first-day password works          (Op1 side door)
+  * only Divya's unchanged first-day password works          (Op1 side door)
   * /api/employees/<id> has no ownership check  -> find the admin   (Op2 S1)
   * the admin's profile photo leaks a ticket number in EXIF         (Op2 S2)
   * helpdesk search is SQL-injectable -> read that ticket           (Op2 S3)
@@ -26,7 +26,7 @@ PHOTOS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", 
 
 FLAG_IDOR = "flag{1d0r_f1nds_th3_adm1n}"            # Op2 S1 (in Arjun's record)
 FLAG_SQLI = "flag{sql1_r34ds_4ll_t1ck3ts}"         # Op2 S3 (in ticket #4471)
-FLAG_SIDE_DOOR = "flag{s1d3_d00r_w1d3_0p3n}"       # Op1 S4 (Meera logs in)
+FLAG_SIDE_DOOR = "flag{s1d3_d00r_w1d3_0p3n}"       # Op1 S4 (Divya logs in)
 FLAG_ADMIN = "flag{n1ght_sh1ft_cl0ck3d_0ut}"       # Op2 S4 (Arjun logs in)
 
 ARJUN_TEMP_PW = "Helpdesk-Temp-4471"
@@ -35,9 +35,9 @@ app = Flask(__name__)
 app.secret_key = "tinkercorp-intranet-offline-ctf"  # offline CTF only, not a secret
 
 # Logins that work. Every other employee "changed their password", so their
-# default Tinker@<id> is rejected; only Meera's default still works.
+# default Tinker@<id> is rejected; only Divya's default still works.
 ACCOUNTS = {
-    "meera.nair": {"password": "Tinker@2047", "id": 2047, "role": "designer"},
+    "divya.nair": {"password": "Tinker@2047", "id": 2047, "role": "designer"},
     "arjun.menon": {"password": ARJUN_TEMP_PW, "id": 2041, "role": "admin"},
 }
 
@@ -54,8 +54,8 @@ EMPLOYEES = {
     2045: {"username": "sanjay.thampi", "name": "Sanjay Thampi", "title": "Logistics",
            "dept": "Logistics", "note": "The loading dock camera has been 'down' since Tuesday."},
     2046: {"username": "nadia.oommen", "name": "Nadia Oommen", "title": "Design Lead",
-           "dept": "Design", "note": "Meera, your mockups are good. Stop apologising for them."},
-    2047: {"username": "meera.nair", "name": "Meera Nair", "title": "Junior Designer",
+           "dept": "Design", "note": "Divya, your mockups are good. Stop apologising for them."},
+    2047: {"username": "divya.nair", "name": "Divya Nair", "title": "Junior Designer",
            "dept": "Design", "note": "New here! Still finding the good coffee machine."},
     2048: {"username": "thomas.edathil", "name": "Thomas Edathil", "title": "Facilities",
            "dept": "Facilities", "note": "The coffee machine and I have unfinished business."},
@@ -75,8 +75,8 @@ def init_db():
     conn.execute("CREATE TABLE tickets (id INTEGER, owner TEXT, subject TEXT, body TEXT)")
     conn.executemany("INSERT INTO tickets VALUES (?,?,?,?)", [
         (3301, "sanjay.thampi", "EV chargers still broken", "Both chargers dead since March."),
-        (4410, "meera.nair", "New laptop is slow", "Takes ten minutes to boot. Is that normal?"),
-        (4418, "meera.nair", "Design software licence", "Can I get the vector editor installed?"),
+        (4410, "divya.nair", "New laptop is slow", "Takes ten minutes to boot. Is that normal?"),
+        (4418, "divya.nair", "Design software licence", "Can I get the vector editor installed?"),
         (4455, "thomas.edathil", "Coffee machine dispute", "The machine took my money. Again."),
         (4471, "arjun.menon", "Temp password after laptop swap",
          f"Reset arjun.menon temp password to {ARJUN_TEMP_PW} until MFA is re-enrolled. "
