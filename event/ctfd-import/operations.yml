@@ -1,0 +1,91 @@
+# TinkerHub CTF - Operations (the story section of the board).
+#
+# This is the ONLY place the story lives. The 23 challenges in challenges.yml
+# stay story-free. The board shows these at /operations: a mission briefing,
+# an objectives checklist and a notes box per operation. Ticks and notes are
+# kept in each participant's own browser (nothing is sent to the server).
+#
+# Edit freely, then restart the board:  docker compose restart board
+#
+# Fields per operation:
+#   title:      short codename, shown as the page heading
+#   briefing:   the story text (blank line = new paragraph; `backticks` = code)
+#   objectives: checklist of story goals. Keep these as goals, not answers.
+
+agency: "LANTERN"
+
+operations:
+
+  - title: "Opening Move"
+    briefing: |
+      Welcome to LANTERN, agent. I'm Heron, your handler. You will hear
+      from me before every operation, usually at an inconvenient hour.
+
+      TinkerCorp makes office gadgets nobody asked for, and it is hiding
+      something inside its building. Our source there, codename Fennel, has
+      started sending us messages. They are scrambled, and nobody in this
+      office remembers how to read them.
+
+      Your first operation: get the first messages out of TinkerCorp and
+      learn what they are protecting. Fennel is brave, but not subtle.
+
+      - Heron
+    objectives:
+      - "Read Fennel's first message"
+      - "Find what TinkerCorp tried to hide"
+      - "Report back to Heron"
+
+  - title: "Night Shift"
+    briefing: |
+      Good work on the first one. Now we need a map before anyone goes
+      near the building.
+
+      TinkerCorp has services on its network that answer when you knock.
+      Some are meant to. Some say far more than they should. The night
+      guard, according to Fennel, is no help: he is busy losing a chess
+      game to the vending machine.
+
+      Find out what is reachable, listen to what it says, and note
+      everything. A dull map is a good map.
+
+      - Heron
+    objectives:
+      - "List the systems that answer"
+      - "Note anything that talks more than it should"
+      - "Pick the way in"
+
+  - title: "Second Visitor"
+    briefing: |
+      Bad news. We were not the first ones in. Fennel says somebody else
+      got into TinkerCorp's systems in the middle of the night and left
+      a few careless footprints behind.
+
+      Either they are better than we hoped or TinkerCorp's security is
+      worse than we feared. Probably both.
+
+      Work out how they got in, what they used to do it, and what
+      TinkerCorp thought it had already deleted.
+
+      - Heron
+    objectives:
+      - "Work out how the other visitor got in"
+      - "Find what they used to do it"
+      - "Recover anything TinkerCorp thought it had deleted"
+
+  - title: "Final Entry"
+    briefing: |
+      Everything now points at one door: the server room on level B2. It
+      is badge access only, which is a sentence that has never stopped
+      anyone who read the right notes.
+
+      Get through the last locked door, take only what we came for, and
+      leave the biscuits alone. They are Fennel's.
+
+      After this, you are no longer a new agent. You are an agent who
+      owes the office a coffee.
+
+      - Heron
+    objectives:
+      - "Get through the last locked door"
+      - "Take what we came for"
+      - "Leave no trace"

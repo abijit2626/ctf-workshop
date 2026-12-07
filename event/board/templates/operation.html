@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Operation {{ number }}: {{ op.title }}{% endblock %}
+{% block main %}
+<p><a href="/operations">← All operations</a></p>
+<article id="operation" data-id="{{ number }}">
+  <p class="muted">Operation {{ number }}{% if agency %} · {{ agency }}{% endif %} · Classified</p>
+  <h1>{{ op.title }}</h1>
+
+  <h2>Mission briefing</h2>
+  <div class="box briefing">{{ op.briefing|paragraphs }}</div>
+
+  {% if op.objectives %}
+  <h2>Objectives</h2>
+  <ul class="objectives">
+    {% for goal in op.objectives %}
+    <li><label><input type="checkbox" data-index="{{ loop.index0 }}"> {{ goal|rich }}</label></li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+
+  <h2>Field notes</h2>
+  <textarea id="notes" rows="10" aria-label="Field notes" placeholder="Write what you find here. Names, addresses, hunches."></textarea>
+  <p id="notes-status" class="muted" role="status">Notes are saved on this device only.</p>
+</article>
+<p class="pager">
+  {% if number > 1 %}<a href="/operations/{{ number - 1 }}">← Previous</a>{% else %}<span></span>{% endif %}
+  {% if number < total %}<a href="/operations/{{ number + 1 }}">Next →</a>{% endif %}
+</p>
+{% endblock %}
+{% block scripts %}<script src="/static/operations.js"></script>{% endblock %}

@@ -1,11 +1,23 @@
 """
-Automated end-to-end check for all 17 challenge flags across all 3 rounds.
+Automated end-to-end check for all 23 challenge flags across all 5 categories.
 Run after `./event.sh up`. Exits non-zero if anything is broken.
 """
+import base64
+import codecs
+import hashlib
+import io
+import json
+import os
+import re
+import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import time
+import zipfile
+import zlib
+import urllib.error
 import urllib.request
 import urllib.parse
 
@@ -33,7 +45,18 @@ EXPECTED = {
     "stego_exif": "flag{ex1f_d4t4_l34ks}",
     "stego_ext_mismatch": "flag{n0t_4_txt_f1l3}",
     "stego_lsb": "flag{ls8_ls_my_f4v0r1t3}",
+    # Prerequisites (story-free; the story lives in the board's Operations section)
+    "spy_cipher": "flag{tw0_l4y3rs_0f_d1sgu1s3}",
+    "spy_redacted": "flag{bl4ck_b4rs_c0v3r_n0th1ng}",
+    "spy_logbook": "flag{3am_l0g1ns_4r3_n3v3r_g00d}",
+    "spy_hash": "flag{stapl3rsaurus}",
+    "spy_loose_lips": "flag{g1t_n3v3r_f0rg3ts}",
+    "spy_briefcase": "flag{d00r_numb3r_1s_n0t_4_p4ssw0rd}",
 }
+
+# The story lives only in the board's Operations section. None of these may
+# appear anywhere a prerequisite challenge shows text or files.
+STORY_WORDS = ("LANTERN", "Heron", "Fennel", "Prepares you for", "prepares_for")
 
 results = []
 BASE_DIR = __file__.rsplit("/", 1)[0] or "."
@@ -236,20 +259,191 @@ def main():
         ).stdout.strip()
         check("LSB decode matches flag", out == EXPECTED["stego_lsb"], out)
 
-    print("\n=== Challenge board ===")
+    print("\n=== Prerequisites ===")
     try:
-        with urllib.request.urlopen("http://localhost:8000/", timeout=5) as r:
-            board = r.read().decode()
-        check("board lists all 17 challenges", board.count('class="card"') == 17)
+        with urllib.request.urlopen(f"{WEB_BASE}/static/challenges/intercepted_transmission.txt", timeout=5) as r:
+            transmission = r.read().decode("ascii")
+        check("intercepted_transmission.txt downloadable via portal", len(transmission) > 0)
+        check("cipher flag not readable in the raw file", EXPECTED["spy_cipher"] not in transmission)
+        unpacked = base64.b64decode(transmission).decode()
+        check("cipher flag still hidden after Base64 alone", EXPECTED["spy_cipher"] not in unpacked)
+        check("cipher Base64 layer shows ROT13'd flag", "synt{" in unpacked)
+        decoded = codecs.decode(unpacked, "rot13")
+        check("cipher Base64 then ROT13 gives the flag", EXPECTED["spy_cipher"] in decoded)
+        check("cipher decoded message has the joke", "vending machine" in decoded)
+        check("cipher message carries no story", not any(w in decoded for w in STORY_WORDS))
+    except Exception as e:
+        check("cipher transmission decodes", False, str(e))
+
+    dossier, _ = http_get("/dossier")
+    check("dossier page has real block redactions", len(re.findall(r'class="redact">█+</span>', dossier)) >= 5)
+    fake = re.search(r'class="redact">([^<█]+)</span>', dossier)
+    check("dossier fake redaction holds the exact flag", bool(fake) and fake.group(1).strip() == EXPECTED["spy_redacted"])
+    check("dossier redaction is black text on black", re.search(r"\.redact\s*\{[^}]*background:\s*#000;\s*color:\s*#000", dossier) is not None)
+    check("dossier linked from portal home", 'href="/dossier"' in http_get("/")[0])
+
+    def download(name):
+        with urllib.request.urlopen(f"{WEB_BASE}/static/challenges/{name}", timeout=5) as r:
+            return r.read()
+
+    portal_home = http_get("/")[0]
+    spy_files = ["tinkercorp_access.log", "vault_dump.txt", "wordlist.txt", "hash_starter.py",
+                 "badge_service_repo.zip", "locked_briefcase.zip", "desk_note.txt"]
+    check("phase 2 files linked from portal home", all(f"/static/challenges/{n}" in portal_home for n in spy_files))
+    check("portal home carries no story", not any(w in portal_home for w in STORY_WORDS))
+    for name in ("vault_dump.txt", "desk_note.txt", "hash_starter.py"):
+        check(f"{name} carries no story", not any(w in download(name).decode() for w in STORY_WORDS))
+    check("dossier page carries no story", not any(w in dossier for w in STORY_WORDS))
+
+    # The Logbook: solve it the way the hints do (count 401s per IP).
+    try:
+        log_lines = download("tinkercorp_access.log").decode().splitlines()
+        check("logbook has about 2,000 lines", 1800 <= len(log_lines) <= 2200, str(len(log_lines)))
+        fails = {}
+        for line in log_lines:
+            if '"POST /login HTTP/1.1" 401 ' in line:
+                fails[line.split()[0]] = fails.get(line.split()[0], 0) + 1
+        top_ip = max(fails, key=fails.get)
+        runner_up = sorted(fails.values())[-2]
+        check("logbook intruder has the most failed logins", fails[top_ip] > runner_up and not top_ip.startswith("10."),
+              f"{top_ip}: {fails[top_ip]} vs {runner_up}")
+        success = [l for l in log_lines if l.startswith(top_ip + " ") and '"POST /login HTTP/1.1" 302 ' in l]
+        check("logbook intruder login is at an odd hour", len(success) == 1 and ":03:" in success[0])
+        check("logbook intruder login holds the exact flag",
+              len(success) == 1 and success[0].endswith("session=" + EXPECTED["spy_logbook"]))
+        check("logbook real flag appears exactly once", sum(EXPECTED["spy_logbook"] in l for l in log_lines) == 1)
+        check("logbook has decoy session tags", sum("session=flag{" in l for l in log_lines) > 20)
+        tags = [l for l in log_lines if "session=flag{" in l]
+        check("logbook real flag is not the first or last tag", EXPECTED["spy_logbook"] not in tags[0] + tags[-1])
+    except Exception as e:
+        check("logbook solvable", False, str(e))
+
+    # Crack the Hash: the wordlist cracks the hash, and the starter script works once the blank is filled.
+    try:
+        vault = download("vault_dump.txt").decode()
+        target = re.search(r"o\.brandt\s+([0-9a-f]{32})", vault).group(1)
+        words = download("wordlist.txt").decode().split()
+        check("hash wordlist has about 200 words", 180 <= len(words) <= 220, str(len(words)))
+        found = [w for w in words if hashlib.md5(w.encode()).hexdigest() == target]
+        check("hash cracks to the exact flag", len(found) == 1 and "flag{%s}" % found[0] == EXPECTED["spy_hash"])
+        starter = download("hash_starter.py").decode()
+        check("hash starter has one blank", starter.count("____") == 1)
+        with tempfile.TemporaryDirectory() as tmp:
+            with open(os.path.join(tmp, "wordlist.txt"), "w") as f:
+                f.write("\n".join(words) + "\n")
+            with open(os.path.join(tmp, "solved.py"), "w") as f:
+                f.write(starter.replace("____", "word.encode()"))
+            out = subprocess.run([sys.executable, "-I", "solved.py"], cwd=tmp, capture_output=True, text=True).stdout
+        check("hash starter finds the password once filled in", "flag{%s}" % out.split()[-1] == EXPECTED["spy_hash"], out.strip())
+    except Exception as e:
+        check("hash solvable", False, str(e))
+
+    # Loose Lips: the flag is only in git history, never in the visible files.
+    try:
+        repo_zip = download("badge_service_repo.zip")
+        check("loose lips flag not readable in the raw zip", EXPECTED["spy_loose_lips"].encode() not in repo_zip)
+        zf = zipfile.ZipFile(io.BytesIO(repo_zip))
+        work_files = [n for n in zf.namelist() if "/.git/" not in n and not n.endswith("/")]
+        check("loose lips flag not in the current files",
+              all(EXPECTED["spy_loose_lips"].encode() not in zf.read(n) for n in work_files))
+        in_objects = any(
+            EXPECTED["spy_loose_lips"].encode() in zlib.decompress(zf.read(n))
+            for n in zf.namelist() if "/.git/objects/" in n and not n.endswith("/")
+        )
+        check("loose lips flag is in a git object", in_objects)
+        if shutil.which("git"):
+            with tempfile.TemporaryDirectory() as tmp:
+                zf.extractall(tmp)
+                repo = os.path.join(tmp, "badge-service")
+                git = ["git", "-c", f"safe.directory={repo}", "-C", repo]
+                history = subprocess.run(git + ["log", "-p"], capture_output=True, text=True).stdout
+                status = subprocess.run(git + ["status", "--porcelain"], capture_output=True, text=True).stdout
+            check("loose lips `git log -p` shows the flag", EXPECTED["spy_loose_lips"] in history)
+            check("loose lips repo working tree is clean", status.strip() == "", status.strip())
+    except Exception as e:
+        check("loose lips solvable", False, str(e))
+
+    # Locked Briefcase: the clue gives the password, and the password opens the zip.
+    try:
+        note = download("desk_note.txt").decode()
+        car = re.search(r"my first car, (\w+)\.", note).group(1)
+        door = re.search(r"ROOM (\d+)", note).group(1)
+        password = (car + door).lower()
+        briefcase = zipfile.ZipFile(io.BytesIO(download("locked_briefcase.zip")))
+        contents = briefcase.read("briefcase_contents.txt", pwd=password.encode()).decode()
+        check("briefcase opens with the password from the desk note", EXPECTED["spy_briefcase"] in contents, password)
+        try:
+            briefcase.read("briefcase_contents.txt", pwd=b"fridge5521")
+            rejected = False
+        except (RuntimeError, zipfile.BadZipFile, zlib.error):
+            rejected = True
+        check("briefcase rejects a wrong password", rejected)
+        check("briefcase flag not readable in the raw zip", EXPECTED["spy_briefcase"].encode() not in download("locked_briefcase.zip"))
+    except Exception as e:
+        check("briefcase solvable", False, str(e))
+
+    print("\n=== Challenge board ===")
+    board_base = "http://localhost:8000"
+
+    def board_submit(number, flag):
         req = urllib.request.Request(
-            "http://localhost:8000/challenge/1/submit",
-            data=('{"flag": "%s"}' % EXPECTED["recon_diagnostics"]).encode(),
+            f"{board_base}/challenge/{number}/submit",
+            data=json.dumps({"flag": flag}).encode(),
             headers={"Content-Type": "application/json"},
         )
         with urllib.request.urlopen(req, timeout=5) as r:
-            check("board accepts a correct flag", b"true" in r.read())
+            return json.load(r)["correct"]
+
+    try:
+        with urllib.request.urlopen(board_base + "/", timeout=5) as r:
+            board = r.read().decode()
+        check("board lists all 23 challenges", board.count('class="card"') == 23)
+        check("board index has no story or badges", not any(w in board for w in STORY_WORDS))
+        check("board accepts a correct flag", board_submit(1, EXPECTED["recon_diagnostics"]))
+        spy_board = (
+            (18, "spy_cipher", "The Agent&#39;s Cipher"), (19, "spy_redacted", "Redacted"),
+            (20, "spy_logbook", "The Logbook"), (21, "spy_hash", "Crack the Hash"),
+            (22, "spy_loose_lips", "Loose Lips"), (23, "spy_briefcase", "Locked Briefcase"),
+        )
+        for number, key, title in spy_board:
+            name = title.replace("&#39;", "'")
+            with urllib.request.urlopen(f"{board_base}/challenge/{number}", timeout=5) as r:
+                page = r.read().decode()
+            check(f"board challenge {number} page is {name}", f"<h1>{title}</h1>" in page)
+            hints = []
+            for i in range(3):
+                with urllib.request.urlopen(f"{board_base}/challenge/{number}/hint/{i}", timeout=5) as r:
+                    hints.append(json.load(r)["html"])
+            check(f"board challenge {number} has 3 hints", all(hints))
+            check(f"board challenge {number} text has no story",
+                  not any(w in page + " ".join(hints) for w in STORY_WORDS))
+            check(f"board challenge {number} accepts its flag", board_submit(number, EXPECTED[key]))
+            check(f"board challenge {number} rejects a wrong flag", not board_submit(number, "flag{wrong}"))
     except Exception as e:
         check("board reachable", False, str(e))
+
+    print("\n=== Operations (the story section) ===")
+    try:
+        with urllib.request.urlopen(board_base + "/operations", timeout=5) as r:
+            ops_index = r.read().decode()
+        check("operations index lists 4 operations", ops_index.count('class="card op-card"') == 4)
+        check("operations index is linked from the board header", 'href="/operations"' in board)
+        for number in range(1, 5):
+            with urllib.request.urlopen(f"{board_base}/operations/{number}", timeout=5) as r:
+                page = r.read().decode()
+            check(f"operation {number} has briefing, objectives and a notes box",
+                  all(part in page for part in ("Mission briefing", 'class="objectives"', '<textarea id="notes"')))
+            check(f"operation {number} holds the story", "Heron" in page and "LANTERN" in page)
+        try:
+            urllib.request.urlopen(board_base + "/operations/99", timeout=5)
+            missing_ok = False
+        except urllib.error.HTTPError as e:
+            missing_ok = e.code == 404
+        check("unknown operation gives 404", missing_ok)
+        with urllib.request.urlopen(board_base + "/static/operations.js", timeout=5) as r:
+            check("operations notes script is served", b"op-notes-" in r.read())
+    except Exception as e:
+        check("operations section reachable", False, str(e))
 
     print("\n=== Summary ===")
     failed = [name for name, ok, _ in results if not ok]
