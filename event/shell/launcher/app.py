@@ -24,7 +24,16 @@ DISCONNECT_GRACE_SEC = int(os.environ.get("DISCONNECT_GRACE_SEC", "10"))
 IDLE_TIMEOUT_SEC = int(os.environ.get("IDLE_TIMEOUT_SEC", "900"))
 MAX_LIFETIME_SEC = int(os.environ.get("MAX_LIFETIME_SEC", "5400"))
 REAPER_INTERVAL_SEC = int(os.environ.get("REAPER_INTERVAL_SEC", "30"))
+# Forwarded client-IP headers (CF-Connecting-IP / X-Forwarded-For) are only honoured
+# when TRUST_PROXY_HEADERS=1 AND the TCP peer is one of TRUSTED_PROXY_HOSTS (comma-
+# separated compose service names, e.g. "cloudflared" or "tunnel-proxy"). Port 7681
+# stays published to the LAN, so a participant connecting directly must never be able
+# to pick their own rate-limit bucket by forging these headers.
 TRUST_PROXY_HEADERS = os.environ.get("TRUST_PROXY_HEADERS", "") == "1"
+TRUSTED_PROXY_HOSTS = tuple(
+    h.strip() for h in os.environ.get("TRUSTED_PROXY_HOSTS", "").split(",") if h.strip()
+)
+PROXY_DNS_TTL_SEC = float(os.environ.get("PROXY_DNS_TTL_SEC", "30"))
 
 ALLOWED_SUBPATHS = {"", "token", "ws"}
 AUTH_ERROR = object()
@@ -32,6 +41,14 @@ STUDENT_NET = ipaddress.ip_network("10.10.10.0/24")  # ctf-lab-net; workspaces n
 LOGIN_MAX_ATTEMPTS = 10
 LOGIN_IP_MAX_ATTEMPTS = 120
 LOGIN_WINDOW_SEC = 60
+RATE_STORE_SWEEP_AT = 1024  # drop idle rate-limit keys once a store grows past this many entries
+
+
+def _evict_stale(store, now, window):
+    """Remove keys whose most recent attempt has aged out of the window."""
+    stale = [k for k, stamps in store.items() if not stamps or now - stamps[-1] >= window]
+    for k in stale:
+        del store[k]
 
 
 def _rate_limited(store, key, now, limit=LOGIN_MAX_ATTEMPTS, window=LOGIN_WINDOW_SEC):
@@ -40,6 +57,8 @@ def _rate_limited(store, key, now, limit=LOGIN_MAX_ATTEMPTS, window=LOGIN_WINDOW
     if not limited:
         recent.append(now)
     store[key] = recent
+    if len(store) > RATE_STORE_SWEEP_AT:
+        _evict_stale(store, now, window)
     return limited
 
 
@@ -139,6 +158,9 @@ class ShellManager:
         self.idle_timeout_sec = idle_timeout_sec
         self.max_lifetime_sec = max_lifetime_sec
         self.sessions: dict[int, UserSession] = {}
+        # Containers that exist but are still waiting for ttyd to accept connections.
+        # They are not in `sessions` yet, so reap_once() must not sweep them away.
+        self._starting: dict[int, str] = {}
         self._locks: dict[int, asyncio.Lock] = {}
 
     def _lock_for(self, user_id: int) -> asyncio.Lock:
@@ -156,7 +178,11 @@ class ShellManager:
             name = res["name"]
             created = bool(res.get("created"))
             if created:
-                await self.ready_fn(name)
+                self._starting[user_id] = name
+                try:
+                    await self.ready_fn(name)
+                finally:
+                    self._starting.pop(user_id, None)
                 auth_header = res["auth_header"]
                 now = self.clock()
                 self.sessions[user_id] = UserSession(
@@ -223,7 +249,9 @@ class ShellManager:
             elif (now - session.created_at) > self.max_lifetime_sec:
                 await self.stop_container(user_id)
 
-        await self.spawner.sweep({s.container_name for s in self.sessions.values()})
+        keep = {s.container_name for s in self.sessions.values()}
+        keep.update(self._starting.values())
+        await self.spawner.sweep(keep)
 
 
 def _check_same_origin(request):
@@ -232,15 +260,65 @@ def _check_same_origin(request):
         raise web.HTTPForbidden(text="Cross-origin request blocked.")
 
 
-def _client_ip(request):
+class TrustedProxies:
+    """Resolves the compose service names allowed to vouch for a client IP (cached)."""
+
+    def __init__(self, hosts, *, ttl=PROXY_DNS_TTL_SEC, clock=time.monotonic, resolver=None):
+        self.hosts = tuple(hosts)
+        self.ttl = ttl
+        self.clock = clock
+        self._resolver = resolver or self._dns_resolve
+        self._ips: frozenset = frozenset()
+        self._resolved_at: float | None = None
+
+    @staticmethod
+    async def _dns_resolve(host):
+        infos = await asyncio.get_running_loop().getaddrinfo(host, None)
+        return {info[4][0].split("%", 1)[0] for info in infos}
+
+    async def ips(self):
+        now = self.clock()
+        if self._resolved_at is None or (now - self._resolved_at) >= self.ttl:
+            found = set()
+            for host in self.hosts:
+                with contextlib.suppress(Exception):
+                    found |= set(await self._resolver(host))
+            self._ips = frozenset(found)  # fail closed: nothing resolved -> nothing trusted
+            self._resolved_at = now
+        return self._ips
+
+
+def _valid_ip(value):
+    try:
+        ipaddress.ip_address(value)
+        return True
+    except ValueError:
+        return False
+
+
+async def _client_ip(request, proxies=None):
+    """Rate-limit identity for a request.
+
+    Forwarded headers are used only when the direct TCP peer is a configured trusted
+    proxy; anyone else (e.g. a LAN participant hitting the published port) is
+    identified by their socket address regardless of what headers they send.
+    """
     remote = request.remote or ""
-    if TRUST_PROXY_HEADERS:
-        cf_ip = request.headers.get("CF-Connecting-IP", "").strip()
-        if cf_ip:
-            return cf_ip
-        xff = request.headers.get("X-Forwarded-For", "").split(",")[0].strip()
-        if xff:
-            return xff
+    if not (TRUST_PROXY_HEADERS and proxies is not None):
+        return remote
+    trusted = await proxies.ips()
+    if remote not in trusted:
+        return remote
+    cf_ip = request.headers.get("CF-Connecting-IP", "").strip()
+    if _valid_ip(cf_ip):
+        return cf_ip
+    # X-Forwarded-For is appended to hop by hop, so only the right-hand entries are
+    # trustworthy: walk right-to-left past our own proxies; the first other address is
+    # the client. Left-hand entries are whatever the client chose to send.
+    for part in reversed(request.headers.get("X-Forwarded-For", "").split(",")):
+        candidate = part.strip()
+        if candidate and candidate not in trusted:
+            return candidate if _valid_ip(candidate) else remote
     return remote
 
 
@@ -313,7 +391,10 @@ async def _relay_ws(src, dst, on_msg):
             break
 
 
-def create_app(*, spawner=None, auth_fn=None, manager=None):
+def create_app(*, spawner=None, auth_fn=None, manager=None, trusted_proxies=None):
+    if trusted_proxies is None and TRUST_PROXY_HEADERS and TRUSTED_PROXY_HOSTS:
+        trusted_proxies = TrustedProxies(TRUSTED_PROXY_HOSTS)
+
     @web.middleware
     async def security_headers(request, handler):
         try:
@@ -412,7 +493,7 @@ def create_app(*, spawner=None, auth_fn=None, manager=None):
         if not name or not password:
             return _login_page(request, "Enter your CTFd username and password.")
         now = time.monotonic()
-        rl_ip = _client_ip(request)
+        rl_ip = await _client_ip(request, trusted_proxies)
         if _rate_limited(login_ip_attempts, rl_ip, now, limit=LOGIN_IP_MAX_ATTEMPTS) or _rate_limited(
             login_attempts, (rl_ip, name.lower()), now, limit=LOGIN_MAX_ATTEMPTS
         ):

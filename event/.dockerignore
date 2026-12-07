@@ -1,0 +1,7 @@
+# Build context for `docker build -f shell/workspace/Dockerfile .` is this directory.
+# Keep secrets and the MariaDB data dir (owned by uid 999, unreadable) out of it.
+.env
+.env.*
+.data
+**/__pycache__
+**/*.pyc

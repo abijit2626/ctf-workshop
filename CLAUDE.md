@@ -15,7 +15,7 @@ Seven static services plus dynamic per-user sibling containers (`ctf-shell-<slug
 
 | Service / Container | Ports | Networks | Role |
 |---|---|---|---|
-| `ctfd` (`ctfd/ctfd:latest`) | `8000` | `default`, `ctfd-net` | Scoreboard, accounts, 4 Gunicorn workers |
+| `ctfd` (`ctfd/ctfd:latest`) | `8000` | `default`, `ctfd-net` | Scoreboard, accounts, 8 Gunicorn workers |
 | `db` (`mariadb:10.11`) | — | `ctfd-net` (`internal: true`) | CTFd database (`${CTFD_DB_DIR:-./.data/mysql}` host folder) |
 | `cache` (`redis:7-alpine`) | — | `ctfd-net` (`internal: true`) | CTFd sessions/cache |
 | `webapp` (Flask + Gunicorn) | `5000` | `default`, `lab-net` (`10.10.10.11`) | 9 vulnerable web routes + `/static/challenges/` |
@@ -29,9 +29,10 @@ Seven static services plus dynamic per-user sibling containers (`ctf-shell-<slug
 - **Docker socket isolation:** ONLY `shell-spawner` mounts `/var/run/docker.sock`, has no published ports, and ignores caller image/mount/cap inputs. `shell-launcher` must stay non-root (`USER app`), `read_only: true`, `cap_drop: [ALL]`, and without `docker.sock`.
 - **Student container sandbox:** Attached ONLY to `ctf-lab-net` (`internal: true` — reaches `recon` and `webapp`, never `ctfd`/`db`/`cache`/LAN/internet). Runs non-root `player`, `cap_drop: [ALL]`, `no-new-privileges:true`, `read_only: true` with `tmpfs` `/home/player` (32m) & `/tmp` (16m), `mem_limit="256m"`, `nano_cpus=500_000_000`, `pids_limit=64`, and `ttyd -W -q -c player:<random>`. `ctf-lab-net` (`br-ctf-lab`) sets `enable_icc: "false"` and `event.sh` installs `CTF-LAB-ISOLATION` in `DOCKER-USER` allowing only student→`10.10.10.10`, student→`10.10.10.11:5000`, and `10.10.10.12`→student`:7681` (blocking student↔student and student→launcher).
 - **Cross-port XSS/CSRF protection:** `webapp` has intentional Reflected XSS on `:5000/ch9/search`, and browsers share CTFd's session cookie across ports. `shell-launcher` must enforce `_check_same_origin()` on WebSocket upgrades and `POST /shell/stop`, restrict `ALLOWED_SUBPATHS = {"", "token", "ws"}`, and send `X-Frame-Options: SAMEORIGIN` + `Content-Security-Policy: frame-ancestors 'self'`.
-- **Immediate shell cleanup:** `ttyd -q` + `ShellManager.disconnect_ws()` stop and remove the container immediately on `exit`, tab close, or `POST /shell/stop`. `AUTH_ERROR` sentinel prevents `reap_once()` from killing active shells on transient CTFd 5xx/timeouts (reaps only on explicit `None` / 401 / 403, idle > 15m, or lifetime > 90m).
+- **Immediate shell cleanup:** `ttyd -q` + `ShellManager.disconnect_ws()` stop and remove the container immediately on `exit`, tab close, or `POST /shell/stop`. `AUTH_ERROR` sentinel prevents `reap_once()` from killing active shells on transient CTFd 5xx/timeouts (reaps only on explicit `None` / 401 / 403, idle > 15m, or lifetime > 90m). A shell that is still booting is protected from `sweep()` twice over: the launcher passes `ShellManager._starting` names as `keep`, and the spawner skips any container younger than `SWEEP_GRACE_SEC` (30s).
 - **Webapp SQLite safety:** `init_db()` runs at module import time (required for Gunicorn workers), and `get_db()` sets `PRAGMA query_only = ON` so `ch8` SQLi cannot mutate or drop `users`.
-- **Service hardening & anti-DoS:** `recon` and `webapp` run non-root with `read_only`, `cap_drop: [ALL]`, `no-new-privileges`, and memory/PID limits; `recon` caps each port at `MAX_ACTIVE_PER_PORT = 128` connections; `webapp` `get_db()` aborts SQL after 200×1000 VM steps; `shell-launcher` `POST /shell/login` returns 403 for `10.10.10.0/24` and 429 after 10 attempts/60s per `(IP, user)` or 120/60s per IP; `ctfd-plugins/lan_ratelimit` raises CTFd `/register` and `/login` to 120/60s per IP for shared-IP lab networks.
+- **Service hardening & anti-DoS:** `recon` and `webapp` run non-root with `read_only`, `cap_drop: [ALL]`, `no-new-privileges`, and memory/PID limits; `recon` caps each port at `MAX_ACTIVE_PER_PORT = 128` connections; `webapp` `get_db()` aborts SQL after 200×1000 VM steps; `shell-launcher` `POST /shell/login` returns 403 for `10.10.10.0/24` and 429 after 10 attempts/60s per `(IP, user)` or 120/60s per IP; `ctfd-plugins/lan_ratelimit` raises CTFd `/register` and `/login` to 120/60s per IP for shared-IP lab networks. `shell-launcher` honours `CF-Connecting-IP`/`X-Forwarded-For` only when `TRUST_PROXY_HEADERS=1` **and** the TCP peer is in `TRUSTED_PROXY_HOSTS` (ports 7681/8000 stay LAN-published, so never trust those headers from arbitrary peers); its rate-limit stores evict idle keys, and `shell-launcher`/`shell-spawner` carry `mem_limit`/`pids_limit`.
+- **Importer is the sync path:** re-running `import_ctfd.py` re-syncs description, points, category, static flag (stale flags deleted) and hint text/cost from `challenges.yml`; extra hints are never auto-deleted (would refund unlocks).
 - **No hardcoded secrets:** `event/ctfd-import/import_ctfd.py` must prompt via `getpass`; never commit `event/.env` (`.gitignore` excludes it).
 
 ## Commands (`cd event`)
@@ -40,6 +41,7 @@ Seven static services plus dynamic per-user sibling containers (`ctf-shell-<slug
 - `./event.sh up` — Offline-safe start: generates `.env` if missing, boots stack, runs `selftest.py`, runs `import_ctfd.py` (prompts for CTFd passwords, backfills/updates `<SERVER_IP>`).
 - `./event.sh reset` — Restarts only `recon` and `webapp` + runs `selftest.py` (preserves CTFd accounts/scores).
 - `./event.sh test` / `./event.sh status` / `./event.sh down` — Self-test, status/cheat sheet, clean stop.
+- `python3 -m unittest discover -s tests` (from `event/`, needs `aiohttp` and `PyYAML`; no Docker or CTFd required) — unit tests for launcher/spawner/importer logic.
 - `./event.sh wipe` — Interactive confirmation, then deletes all volumes (`${CTFD_DB_DIR:-./.data/mysql}`, uploads, logs) and `.env`.
 
 ## Known Gotchas

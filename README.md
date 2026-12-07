@@ -76,7 +76,7 @@ files) during `./event.sh up`.
 
 ## What's new on `test`
 
-- **Bundled 45+ CTFd stack + disk DB:** Runs CTFd (4 Gunicorn workers), Redis,
+- **Bundled 45+ CTFd stack + disk DB:** Runs CTFd (8 Gunicorn workers), Redis,
   and MariaDB persisted on disk at `event/.data/mysql` (override via
   `CTFD_DB_DIR`), with automatic challenge import/sync.
 - **Isolated browser CLI (`:7681/shell/`):** Gives each logged-in participant a

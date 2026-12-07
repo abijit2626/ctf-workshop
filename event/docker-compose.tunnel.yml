@@ -6,6 +6,7 @@ services:
   shell-launcher:
     environment:
       - TRUST_PROXY_HEADERS=1
+      - TRUSTED_PROXY_HOSTS=cloudflared
 
   cloudflared:
     image: cloudflare/cloudflared:latest

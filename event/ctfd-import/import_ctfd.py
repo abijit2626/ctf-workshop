@@ -4,7 +4,8 @@ Idempotent CTFd setup & challenge importer for TinkerHub CTF.
 Initializes a fresh CTFd instance (or logs into an existing one), prompts for
 the admin password (and optional test player account password), imports all
 18 challenges, flags, tiered hints, and stego files from challenges.yml with
-<SERVER_IP> substituted, and updates existing challenge descriptions if re-run.
+<SERVER_IP> substituted. Re-running re-syncs existing challenges (description, points,
+category, flag, hint text/cost) from challenges.yml.
 
 Usage:
     python3 ctfd-import/import_ctfd.py [server_ip] [ctfd_url]
@@ -208,6 +209,71 @@ class CTFdClient:
         return parsed
 
 
+def sync_flag(client, chal_id, flag):
+    """Make the challenge's static flag exactly `flag` (challenges.yml is the source of truth).
+
+    Returns True when anything changed. Stale static flags are deleted so a flag that was
+    rotated in challenges.yml (e.g. after a git pull) stops being accepted.
+    """
+    flags = client.api_json("GET", f"/api/v1/challenges/{chal_id}/flags")["data"]
+    static = [f for f in flags if f.get("type") == "static"]
+    keep = next((f for f in static if f.get("content") == flag), None)
+    changed = False
+    if keep is None:
+        if static:
+            client.api_json(
+                "PATCH",
+                f"/api/v1/flags/{static[0]['id']}",
+                {"challenge_id": chal_id, "content": flag, "type": "static", "data": ""},
+            )
+            keep = static[0]
+        else:
+            client.api_json(
+                "POST",
+                "/api/v1/flags",
+                {"challenge_id": chal_id, "content": flag, "type": "static", "data": ""},
+            )
+        changed = True
+    for stale in static:
+        if keep is not None and stale["id"] == keep["id"]:
+            continue
+        client.api_json("DELETE", f"/api/v1/flags/{stale['id']}")
+        changed = True
+    return changed
+
+
+def sync_hints(client, chal_id, hints):
+    """Align hint text/cost with challenges.yml by position. Returns (changed, leftover).
+
+    Hints missing in CTFd are created and differing ones are patched. Extra hints are never
+    deleted: removing one would also remove players' unlock records (and refund their points).
+    """
+    wanted = [(h["content"].strip(), int(h["cost"])) for h in hints]
+    listed = client.api_json("GET", f"/api/v1/hints?challenge_id={chal_id}")["data"]
+    current = sorted(listed, key=lambda h: h["id"])
+    changed = 0
+    for i, (content, cost) in enumerate(wanted):
+        if i >= len(current):
+            client.api_json(
+                "POST",
+                "/api/v1/hints",
+                {"challenge_id": chal_id, "content": content, "cost": cost},
+            )
+            changed += 1
+            continue
+        hint_id = current[i]["id"]
+        detail = client.api_json("GET", f"/api/v1/hints/{hint_id}")["data"]
+        have_cost = detail.get("cost")
+        if (detail.get("content") or "").strip() != content or have_cost is None or int(have_cost) != cost:
+            client.api_json(
+                "PATCH",
+                f"/api/v1/hints/{hint_id}",
+                {"challenge_id": chal_id, "content": content, "cost": cost},
+            )
+            changed += 1
+    return changed, max(0, len(current) - len(wanted))
+
+
 def render_description(raw_desc, server_ip, portal_url=None, shell_url=None):
     desc = raw_desc
     if portal_url:
@@ -240,6 +306,8 @@ def main():
     imported = 0
     updated = 0
     files_uploaded = 0
+    flags_synced = 0
+    hints_synced = 0
 
     for ch in challenges:
         title = ch["title"]
@@ -251,8 +319,17 @@ def main():
             client.api_json(
                 "PATCH",
                 f"/api/v1/challenges/{chal_id}",
-                {"description": desc},
+                {"description": desc, "value": ch["value"], "category": ch["category"]},
             )
+            if sync_flag(client, chal_id, ch["flag"]):
+                flags_synced += 1
+            hints_changed, hints_extra = sync_hints(client, chal_id, ch.get("hints", []))
+            hints_synced += hints_changed
+            if hints_extra:
+                print(
+                    f"Warning: '{title}' has {hints_extra} more hint(s) in CTFd than in "
+                    "challenges.yml; left in place (delete them in the admin UI if unwanted)."
+                )
             needed = re.findall(r"File:\s*`([^`]+)`", ch["description"])
             if needed:
                 attached = {
@@ -341,6 +418,7 @@ def main():
 
     print(
         f"Summary: imported={imported}, updated={updated}, "
+        f"flags_synced={flags_synced}, hints_synced={hints_synced}, "
         f"files_uploaded={files_uploaded}, player_account={player_status}"
     )
 
