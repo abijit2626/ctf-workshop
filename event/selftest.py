@@ -44,7 +44,7 @@ EXPECTED = {
     "stego_exif": "flag{ex1f_d4t4_l34ks}",
     "stego_ext_mismatch": "flag{n0t_4_txt_f1l3}",
     "stego_lsb": "flag{ls8_ls_my_f4v0r1t3}",
-    # SHADOWLINE prerequisites
+    # LANTERN prerequisites
     "spy_cipher": "flag{tw0_l4y3rs_0f_d1sgu1s3}",
     "spy_redacted": "flag{bl4ck_b4rs_c0v3r_n0th1ng}",
     "spy_logbook": "flag{3am_l0g1ns_4r3_n3v3r_g00d}",
@@ -254,7 +254,7 @@ def main():
         ).stdout.strip()
         check("LSB decode matches flag", out == EXPECTED["stego_lsb"], out)
 
-    print("\n=== SHADOWLINE prerequisites ===")
+    print("\n=== LANTERN prerequisites ===")
     try:
         with urllib.request.urlopen(f"{WEB_BASE}/static/challenges/intercepted_transmission.txt", timeout=5) as r:
             transmission = r.read().decode("ascii")
@@ -265,7 +265,7 @@ def main():
         check("cipher Base64 layer shows ROT13'd flag", "synt{" in unpacked)
         decoded = codecs.decode(unpacked, "rot13")
         check("cipher Base64 then ROT13 gives the flag", EXPECTED["spy_cipher"] in decoded)
-        check("cipher decoded message is from Wren", "this is Wren" in decoded)
+        check("cipher decoded message is from Fennel", "this is Fennel" in decoded)
     except Exception as e:
         check("cipher transmission decodes", False, str(e))
 

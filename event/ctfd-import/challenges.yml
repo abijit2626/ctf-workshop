@@ -428,7 +428,7 @@ challenges:
           blank in `lsb_starter.py` (`value & 1`). The message ends at
           `@@END@@`.
 
-  # ====================== SHADOWLINE PREREQUISITES (spy story) ======================
+  # ====================== LANTERN PREREQUISITES (spy story) ======================
   # Appended at the end so the board numbers of the challenges above stay the
   # same. The board still groups every challenge under its category.
 
@@ -438,12 +438,12 @@ challenges:
     prepares_for: "Op 1"
     flag: "flag{tw0_l4y3rs_0f_d1sgu1s3}"
     description: |
-      Welcome to SHADOWLINE, agent. Your handler, Kestrel, has a first job
-      for you. Our source inside TinkerCorp, codename Wren, sent a message
+      Welcome to LANTERN, agent. Your handler, Heron, has a first job
+      for you. Our source inside TinkerCorp, codename Fennel, sent a message
       last night. We intercepted our own transmission (yes, really) and
       now nobody here remembers how to read it.
 
-      Kestrel's note: "Wren always wraps messages twice. First every letter
+      Heron's note: "Fennel always wraps messages twice. First every letter
       is turned halfway round the alphabet, then the result is packed for
       the wire. To read it, unwrap in reverse order."
 
@@ -475,8 +475,8 @@ challenges:
     prepares_for: "Op 1"
     flag: "flag{bl4ck_b4rs_c0v3r_n0th1ng}"
     description: |
-      Wren copied a TinkerCorp dossier before it went to the shredder.
-      Most of it is blacked out. Kestrel thinks one of the black bars was
+      Fennel copied a TinkerCorp dossier before it went to the shredder.
+      Most of it is blacked out. Heron thinks one of the black bars was
       done in a hurry, and that a black bar is not always the same as
       missing text. Read the whole page, including the small print.
 
@@ -505,8 +505,8 @@ challenges:
     prepares_for: "Op 3"
     flag: "flag{3am_l0g1ns_4r3_n3v3r_g00d}"
     description: |
-      Bad news, agent. Kestrel thinks someone else broke into TinkerCorp's
-      staff portal before we did. Wren pulled one day of the portal's
+      Bad news, agent. Heron thinks someone else broke into TinkerCorp's
+      staff portal before we did. Fennel pulled one day of the portal's
       access log. Find the intruder's login.
 
       Each line is one request: who (IP address and username), when,
@@ -546,10 +546,10 @@ challenges:
     prepares_for: "Op 3"
     flag: "flag{stapl3rsaurus}"
     description: |
-      Wren recovered a piece of TinkerCorp's password vault. The
+      Fennel recovered a piece of TinkerCorp's password vault. The
       passwords are not stored as plain text but as MD5 "fingerprints"
       (hashes). Good news: they skipped the extra protection called a
-      salt. Better news: Wren also copied the list of words Otto from IT
+      salt. Better news: Fennel also copied the list of words Otto from IT
       picks his passwords from.
 
       Find Otto's password and submit it wrapped as `flag{password}`.
@@ -585,7 +585,7 @@ challenges:
     description: |
       A TinkerCorp developer once put the door controller's secrets into
       their code project by mistake. A colleague spotted it and deleted
-      the file. Everyone relaxed. Wren copied the whole project folder,
+      the file. Everyone relaxed. Fennel copied the whole project folder,
       including the hidden `.git` folder that tracks its history.
 
       The secret is not in any file you can see now. Find it anyway.
@@ -617,7 +617,7 @@ challenges:
     flag: "flag{d00r_numb3r_1s_n0t_4_p4ssw0rd}"
     description: |
       Dorian Vell, TinkerCorp's Head of Facilities, keeps a password
-      protected zip he calls his briefcase. Wren copied it, and also
+      protected zip he calls his briefcase. Fennel copied it, and also
       wrote down everything on his desk. Do not guess and do not try
       every password: Dorian has told you exactly how he picked it.
 

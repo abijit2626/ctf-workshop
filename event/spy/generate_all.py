@@ -1,5 +1,5 @@
 """
-TinkerHub CTF - SHADOWLINE prerequisite challenge files.
+TinkerHub CTF - LANTERN prerequisite challenge files.
 
 Regenerates every downloadable file for the spy-story prerequisite
 challenges, deterministically, straight into webapp/static/challenges/.
@@ -68,10 +68,10 @@ def write_bytes(name, data):
 
 # --- 1. The Agent's Cipher ----------------------------------------------------
 
-# Wren's message. Encoded as: ROT13 first, then Base64 (so players must undo
+# Fennel's message. Encoded as: ROT13 first, then Base64 (so players must undo
 # Base64 first, then ROT13).
 TRANSMISSION = f"""\
-Kestrel, this is Wren.
+Heron, this is Fennel.
 
 TinkerCorp moves its backup drives every Thursday at 02:00 through the
 loading dock. The night guard spends that hour losing at chess to the
@@ -82,7 +82,7 @@ Proof this channel is clean: {FLAG_CIPHER}
 Burn after reading. Actually, don't. The smoke alarm is the only thing in
 this building that works.
 
-- W
+- F
 """
 
 
@@ -284,13 +284,13 @@ def make_hash_challenge():
 
     target = hashlib.md5(HASH_PASSWORD.encode()).hexdigest()
     write_text("vault_dump.txt", f"""\
-TinkerCorp staff vault - partial export (recovered by Wren)
+TinkerCorp staff vault - partial export (recovered by Fennel)
 Storage: MD5, no salt
 ------------------------------------------------------------
 username      password_md5
 o.brandt      {target}
 ------------------------------------------------------------
-Wren's note: Otto from IT picks his passwords from a list of
+Fennel's note: Otto from IT picks his passwords from a list of
 "fun words" pinned above his desk. I copied the list: wordlist.txt
 """)
 
@@ -451,7 +451,7 @@ def make_loose_lips_challenge():
 # --- 5. Locked Briefcase ------------------------------------------------------
 # A ZipCrypto-protected zip (the classic "Zip 2.0" encryption that unzip,
 # 7-Zip and Windows Explorer can all open). The password is built from two
-# details in Wren's desk note: first car's name + office door number.
+# details in Fennel's desk note: first car's name + office door number.
 
 def _crc_table():
     table = []
@@ -528,7 +528,7 @@ Inventory:
                 encrypted_zip([("briefcase_contents.txt", contents.encode())], BRIEFCASE_PASSWORD, seed=417))
 
     write_text("desk_note.txt", """\
-Kestrel - Wren again.
+Heron - Fennel again.
 
 Dorian Vell (Head of Facilities) keeps a locked zip on the shared drive,
 locked_briefcase.zip. I copied it. I also had ten seconds alone at his desk.
@@ -547,7 +547,7 @@ What else I saw on the desk:
 
 He uses personal details as passwords. Please tell me we don't.
 
-- W
+- F
 """)
 
 

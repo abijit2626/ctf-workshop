@@ -119,7 +119,7 @@ Flag is encoded in the least-significant bit of each pixel's R/G/B values.
 
 ---
 
-## SHADOWLINE prerequisites (spy story)
+## LANTERN prerequisites (spy story)
 
 Appended after the stego round, so they are board challenges 18-23.
 Every download is built by `python3 spy/generate_all.py` (standard library,
@@ -127,7 +127,7 @@ plus `git` for Loose Lips). It is deterministic: rerunning it gives
 byte-identical files.
 
 ### 18. The Agent's Cipher (`intercepted_transmission.txt`) - `flag{tw0_l4y3rs_0f_d1sgu1s3}`
-Wren's message was ROT13'd, then Base64'd. Undo in reverse order:
+Fennel's message was ROT13'd, then Base64'd. Undo in reverse order:
 ```
 base64 -d intercepted_transmission.txt | tr 'A-Za-z' 'N-ZA-Mn-za-m'
 ```

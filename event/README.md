@@ -8,7 +8,7 @@ Steganography, Cryptography, and Forensics. Fully offline at runtime, Dockerized
 | Network Recon | 4 | 1 marked stretch |
 | Web Exploitation | 9 | |
 | Steganography | 4 | 1 marked stretch |
-| SHADOWLINE prerequisites | 6 | Spy story: 2 Cryptography, 1 Web, 3 Forensics; each shows "Prepares you for: Op N" |
+| LANTERN prerequisites | 6 | Spy story: 2 Cryptography, 1 Web, 3 Forensics; each shows "Prepares you for: Op N" |
 
 Full challenge list, descriptions, point values, flags, and tiered hints are
 in `ctfd-import/challenges.yml`. Organizer solve-steps are in `ANSWERS.md`.
@@ -110,7 +110,7 @@ event/
 ├── recon/                    # Round 1 target (6 TCP ports, stdlib only)
 ├── webapp/                   # Round 2 Flask app (9 routes + /dossier) + downloads
 ├── stego/                    # Round 3 file generator + organizer decode tools
-├── spy/                      # SHADOWLINE prerequisite file generator (needs git)
+├── spy/                      # LANTERN prerequisite file generator (needs git)
 ├── ctfd-import/challenges.yml # participant-facing text: descriptions + hints
 ├── ANSWERS.md                 # organizer-only: solve steps + flags
 └── README.md                  # this file
