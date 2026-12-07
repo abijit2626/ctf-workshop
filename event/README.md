@@ -8,7 +8,7 @@ Steganography, Cryptography, and Forensics. Fully offline at runtime, Dockerized
 | Network Recon | 4 | 1 marked stretch |
 | Web Exploitation | 9 | |
 | Steganography | 4 | 1 marked stretch |
-| LANTERN prerequisites | 6 | Spy story: 2 Cryptography, 1 Web, 3 Forensics; each shows "Prepares you for: Op N" |
+| Prerequisites | 6 | Beginner skill-builders: 2 Cryptography, 1 Web, 3 Forensics. No story. |
 
 Full challenge list, descriptions, point values, flags, and tiered hints are
 in `ctfd-import/challenges.yml`. Organizer solve-steps are in `ANSWERS.md`.
@@ -21,6 +21,12 @@ flag box. It reads `ctfd-import/challenges.yml`, so CTFd is optional. Progress
 is saved in each participant's browser; there is no leaderboard. Open port
 8000 in the firewall too. After editing the YAML, run
 `docker compose restart board`.
+
+**Operations** (`http://<ip>:8000/operations`) is a separate section that
+holds the story: a mission briefing, an objectives checklist and a notes box
+per operation. The 23 challenges carry no story. Edit
+`ctfd-import/operations.yml` to change the briefings. Notes and ticks stay
+in each participant's own browser.
 
 ## Quick start (one command)
 
@@ -110,7 +116,7 @@ event/
 ├── recon/                    # Round 1 target (6 TCP ports, stdlib only)
 ├── webapp/                   # Round 2 Flask app (9 routes + /dossier) + downloads
 ├── stego/                    # Round 3 file generator + organizer decode tools
-├── spy/                      # LANTERN prerequisite file generator (needs git)
+├── spy/                      # prerequisite file generator (needs git)
 ├── ctfd-import/challenges.yml # participant-facing text: descriptions + hints
 ├── ANSWERS.md                 # organizer-only: solve steps + flags
 └── README.md                  # this file

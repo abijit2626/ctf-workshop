@@ -17,6 +17,7 @@ import tempfile
 import time
 import zipfile
 import zlib
+import urllib.error
 import urllib.request
 import urllib.parse
 
@@ -44,7 +45,7 @@ EXPECTED = {
     "stego_exif": "flag{ex1f_d4t4_l34ks}",
     "stego_ext_mismatch": "flag{n0t_4_txt_f1l3}",
     "stego_lsb": "flag{ls8_ls_my_f4v0r1t3}",
-    # LANTERN prerequisites
+    # Prerequisites (story-free; the story lives in the board's Operations section)
     "spy_cipher": "flag{tw0_l4y3rs_0f_d1sgu1s3}",
     "spy_redacted": "flag{bl4ck_b4rs_c0v3r_n0th1ng}",
     "spy_logbook": "flag{3am_l0g1ns_4r3_n3v3r_g00d}",
@@ -52,6 +53,10 @@ EXPECTED = {
     "spy_loose_lips": "flag{g1t_n3v3r_f0rg3ts}",
     "spy_briefcase": "flag{d00r_numb3r_1s_n0t_4_p4ssw0rd}",
 }
+
+# The story lives only in the board's Operations section. None of these may
+# appear anywhere a prerequisite challenge shows text or files.
+STORY_WORDS = ("LANTERN", "Heron", "Fennel", "Prepares you for", "prepares_for")
 
 results = []
 BASE_DIR = __file__.rsplit("/", 1)[0] or "."
@@ -254,7 +259,7 @@ def main():
         ).stdout.strip()
         check("LSB decode matches flag", out == EXPECTED["stego_lsb"], out)
 
-    print("\n=== LANTERN prerequisites ===")
+    print("\n=== Prerequisites ===")
     try:
         with urllib.request.urlopen(f"{WEB_BASE}/static/challenges/intercepted_transmission.txt", timeout=5) as r:
             transmission = r.read().decode("ascii")
@@ -265,7 +270,8 @@ def main():
         check("cipher Base64 layer shows ROT13'd flag", "synt{" in unpacked)
         decoded = codecs.decode(unpacked, "rot13")
         check("cipher Base64 then ROT13 gives the flag", EXPECTED["spy_cipher"] in decoded)
-        check("cipher decoded message is from Fennel", "this is Fennel" in decoded)
+        check("cipher decoded message has the joke", "vending machine" in decoded)
+        check("cipher message carries no story", not any(w in decoded for w in STORY_WORDS))
     except Exception as e:
         check("cipher transmission decodes", False, str(e))
 
@@ -284,6 +290,10 @@ def main():
     spy_files = ["tinkercorp_access.log", "vault_dump.txt", "wordlist.txt", "hash_starter.py",
                  "badge_service_repo.zip", "locked_briefcase.zip", "desk_note.txt"]
     check("phase 2 files linked from portal home", all(f"/static/challenges/{n}" in portal_home for n in spy_files))
+    check("portal home carries no story", not any(w in portal_home for w in STORY_WORDS))
+    for name in ("vault_dump.txt", "desk_note.txt", "hash_starter.py"):
+        check(f"{name} carries no story", not any(w in download(name).decode() for w in STORY_WORDS))
+    check("dossier page carries no story", not any(w in dossier for w in STORY_WORDS))
 
     # The Logbook: solve it the way the hints do (count 401s per IP).
     try:
@@ -388,29 +398,52 @@ def main():
         with urllib.request.urlopen(board_base + "/", timeout=5) as r:
             board = r.read().decode()
         check("board lists all 23 challenges", board.count('class="card"') == 23)
-        check("board shows prepares-for badges",
-              (board.count("Prepares you for: Op 1"), board.count("Prepares you for: Op 3"),
-               board.count("Prepares you for: Op 4")) == (2, 3, 1))
+        check("board index has no story or badges", not any(w in board for w in STORY_WORDS))
         check("board accepts a correct flag", board_submit(1, EXPECTED["recon_diagnostics"]))
         spy_board = (
-            (18, "spy_cipher", "The Agent&#39;s Cipher", "Op 1"), (19, "spy_redacted", "Redacted", "Op 1"),
-            (20, "spy_logbook", "The Logbook", "Op 3"), (21, "spy_hash", "Crack the Hash", "Op 3"),
-            (22, "spy_loose_lips", "Loose Lips", "Op 3"), (23, "spy_briefcase", "Locked Briefcase", "Op 4"),
+            (18, "spy_cipher", "The Agent&#39;s Cipher"), (19, "spy_redacted", "Redacted"),
+            (20, "spy_logbook", "The Logbook"), (21, "spy_hash", "Crack the Hash"),
+            (22, "spy_loose_lips", "Loose Lips"), (23, "spy_briefcase", "Locked Briefcase"),
         )
-        for number, key, title, op in spy_board:
+        for number, key, title in spy_board:
             name = title.replace("&#39;", "'")
             with urllib.request.urlopen(f"{board_base}/challenge/{number}", timeout=5) as r:
                 page = r.read().decode()
-            check(f"board challenge {number} page is {name}", f"<h1>{title}</h1>" in page and f"Prepares you for: {op}" in page)
+            check(f"board challenge {number} page is {name}", f"<h1>{title}</h1>" in page)
             hints = []
             for i in range(3):
                 with urllib.request.urlopen(f"{board_base}/challenge/{number}/hint/{i}", timeout=5) as r:
                     hints.append(json.load(r)["html"])
             check(f"board challenge {number} has 3 hints", all(hints))
+            check(f"board challenge {number} text has no story",
+                  not any(w in page + " ".join(hints) for w in STORY_WORDS))
             check(f"board challenge {number} accepts its flag", board_submit(number, EXPECTED[key]))
             check(f"board challenge {number} rejects a wrong flag", not board_submit(number, "flag{wrong}"))
     except Exception as e:
         check("board reachable", False, str(e))
+
+    print("\n=== Operations (the story section) ===")
+    try:
+        with urllib.request.urlopen(board_base + "/operations", timeout=5) as r:
+            ops_index = r.read().decode()
+        check("operations index lists 4 operations", ops_index.count('class="card op-card"') == 4)
+        check("operations index is linked from the board header", 'href="/operations"' in board)
+        for number in range(1, 5):
+            with urllib.request.urlopen(f"{board_base}/operations/{number}", timeout=5) as r:
+                page = r.read().decode()
+            check(f"operation {number} has briefing, objectives and a notes box",
+                  all(part in page for part in ("Mission briefing", 'class="objectives"', '<textarea id="notes"')))
+            check(f"operation {number} holds the story", "Heron" in page and "LANTERN" in page)
+        try:
+            urllib.request.urlopen(board_base + "/operations/99", timeout=5)
+            missing_ok = False
+        except urllib.error.HTTPError as e:
+            missing_ok = e.code == 404
+        check("unknown operation gives 404", missing_ok)
+        with urllib.request.urlopen(board_base + "/static/operations.js", timeout=5) as r:
+            check("operations notes script is served", b"op-notes-" in r.read())
+    except Exception as e:
+        check("operations section reachable", False, str(e))
 
     print("\n=== Summary ===")
     failed = [name for name, ok, _ in results if not ok]

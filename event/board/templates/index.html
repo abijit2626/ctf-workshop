@@ -9,7 +9,6 @@
   <a class="card" href="/challenge/{{ number }}" data-id="{{ number }}" data-points="{{ c.value }}">
     <strong>{{ c.title }}</strong>
     <span class="muted">{{ c.value }} points</span>
-    {% if c.prepares_for %}<span class="badge">Prepares you for: {{ c.prepares_for }}</span>{% endif %}
     <span class="done">✓ Solved</span>
   </a>
   {% endfor %}

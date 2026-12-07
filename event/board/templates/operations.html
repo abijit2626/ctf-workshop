@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Operations{% endblock %}
+{% block main %}
+<h1>Operations</h1>
+<p class="muted">Briefings from your handler. Your notes and ticks stay in this browser.</p>
+{% if operations %}
+<div class="grid">
+  {% for number, op in operations %}
+  <a class="card op-card" href="/operations/{{ number }}">
+    <span class="muted">Operation {{ number }}</span>
+    <strong>{{ op.title }}</strong>
+    <span class="muted op-progress" data-op="{{ number }}" data-total="{{ op.objectives|length }}"></span>
+  </a>
+  {% endfor %}
+</div>
+{% else %}
+<p>No operations have been set up yet.</p>
+{% endif %}
+{% endblock %}
+{% block scripts %}<script src="/static/operations.js"></script>{% endblock %}

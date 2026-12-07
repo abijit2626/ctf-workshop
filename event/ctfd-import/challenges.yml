@@ -14,8 +14,6 @@
 #   value: points awarded for a correct flag
 #   flag: exact string participants submit (type: static, case-sensitive)
 #   hints: ordered list, each with its own unlock cost in points
-#   prepares_for: optional; the story operation this challenge trains for
-#                 (e.g. "Op 1"). Shown on the board as a small badge.
 
 challenges:
 
@@ -428,24 +426,20 @@ challenges:
           blank in `lsb_starter.py` (`value & 1`). The message ends at
           `@@END@@`.
 
-  # ====================== LANTERN PREREQUISITES (spy story) ======================
-  # Appended at the end so the board numbers of the challenges above stay the
-  # same. The board still groups every challenge under its category.
+  # ============================== PREREQUISITES ==============================
+  # Beginner skill-builders. They carry no story: the story lives only in
+  # operations.yml (the board's Operations section). Appended at the end so
+  # the board numbers of the challenges above stay the same.
 
   - title: "The Agent's Cipher"
     category: "Cryptography"
     value: 75
-    prepares_for: "Op 1"
     flag: "flag{tw0_l4y3rs_0f_d1sgu1s3}"
     description: |
-      Welcome to LANTERN, agent. Your handler, Heron, has a first job
-      for you. Our source inside TinkerCorp, codename Fennel, sent a message
-      last night. We intercepted our own transmission (yes, really) and
-      now nobody here remembers how to read it.
-
-      Heron's note: "Fennel always wraps messages twice. First every letter
-      is turned halfway round the alphabet, then the result is packed for
-      the wire. To read it, unwrap in reverse order."
+      A message was intercepted on TinkerCorp's internal network. Whoever
+      sent it wrapped it twice: first every letter was turned halfway
+      round the alphabet, then the result was packed up for sending. To
+      read it, unwrap it in reverse order.
 
       File: `intercepted_transmission.txt`
     hints:
@@ -472,13 +466,12 @@ challenges:
   - title: "Redacted"
     category: "Web Exploitation"
     value: 75
-    prepares_for: "Op 1"
     flag: "flag{bl4ck_b4rs_c0v3r_n0th1ng}"
     description: |
-      Fennel copied a TinkerCorp dossier before it went to the shredder.
-      Most of it is blacked out. Heron thinks one of the black bars was
-      done in a hurry, and that a black bar is not always the same as
-      missing text. Read the whole page, including the small print.
+      A TinkerCorp dossier was leaked before it went to the shredder.
+      Most of it is blacked out. One of the black bars was done in a
+      hurry, and a black bar is not always the same as missing text. Read
+      the whole page, including the small print.
 
       `http://<SERVER_IP>:5000/dossier`
     hints:
@@ -502,12 +495,11 @@ challenges:
   - title: "The Logbook"
     category: "Forensics"
     value: 100
-    prepares_for: "Op 3"
     flag: "flag{3am_l0g1ns_4r3_n3v3r_g00d}"
     description: |
-      Bad news, agent. Heron thinks someone else broke into TinkerCorp's
-      staff portal before we did. Fennel pulled one day of the portal's
-      access log. Find the intruder's login.
+      Someone broke into TinkerCorp's staff portal in the middle of the
+      night. You have one day of the portal's access log. Find the
+      intruder's login.
 
       Each line is one request: who (IP address and username), when,
       what they asked for, and the result code. TinkerCorp stamps every
@@ -543,14 +535,13 @@ challenges:
   - title: "Crack the Hash"
     category: "Cryptography"
     value: 100
-    prepares_for: "Op 3"
     flag: "flag{stapl3rsaurus}"
     description: |
-      Fennel recovered a piece of TinkerCorp's password vault. The
-      passwords are not stored as plain text but as MD5 "fingerprints"
-      (hashes). Good news: they skipped the extra protection called a
-      salt. Better news: Fennel also copied the list of words Otto from IT
-      picks his passwords from.
+      A piece of TinkerCorp's password vault has leaked. The passwords
+      are not stored as plain text but as MD5 "fingerprints" (hashes).
+      Good news: they skipped the extra protection called a salt. Better
+      news: the list of words Otto from IT picks his passwords from leaked
+      too.
 
       Find Otto's password and submit it wrapped as `flag{password}`.
 
@@ -580,13 +571,12 @@ challenges:
   - title: "Loose Lips"
     category: "Forensics"
     value: 100
-    prepares_for: "Op 3"
     flag: "flag{g1t_n3v3r_f0rg3ts}"
     description: |
       A TinkerCorp developer once put the door controller's secrets into
       their code project by mistake. A colleague spotted it and deleted
-      the file. Everyone relaxed. Fennel copied the whole project folder,
-      including the hidden `.git` folder that tracks its history.
+      the file. Everyone relaxed. A copy of the whole project folder,
+      including the hidden `.git` folder that tracks its history, got out.
 
       The secret is not in any file you can see now. Find it anyway.
 
@@ -613,12 +603,11 @@ challenges:
   - title: "Locked Briefcase"
     category: "Forensics"
     value: 75
-    prepares_for: "Op 4"
     flag: "flag{d00r_numb3r_1s_n0t_4_p4ssw0rd}"
     description: |
       Dorian Vell, TinkerCorp's Head of Facilities, keeps a password
-      protected zip he calls his briefcase. Fennel copied it, and also
-      wrote down everything on his desk. Do not guess and do not try
+      protected zip he calls his briefcase. A copy of it got out, along
+      with notes on everything on his desk. Do not guess and do not try
       every password: Dorian has told you exactly how he picked it.
 
       File: `locked_briefcase.zip`

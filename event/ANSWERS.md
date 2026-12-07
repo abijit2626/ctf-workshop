@@ -119,15 +119,17 @@ Flag is encoded in the least-significant bit of each pixel's R/G/B values.
 
 ---
 
-## LANTERN prerequisites (spy story)
+## Prerequisites (challenges 18-23)
 
-Appended after the stego round, so they are board challenges 18-23.
+Appended after the stego round, so they are board challenges 18-23. They
+are story-free; the story lives in the board's Operations section
+(`ctfd-import/operations.yml`).
 Every download is built by `python3 spy/generate_all.py` (standard library,
 plus `git` for Loose Lips). It is deterministic: rerunning it gives
 byte-identical files.
 
 ### 18. The Agent's Cipher (`intercepted_transmission.txt`) - `flag{tw0_l4y3rs_0f_d1sgu1s3}`
-Fennel's message was ROT13'd, then Base64'd. Undo in reverse order:
+The intercepted message was ROT13'd, then Base64'd. Undo in reverse order:
 ```
 base64 -d intercepted_transmission.txt | tr 'A-Za-z' 'N-ZA-Mn-za-m'
 ```

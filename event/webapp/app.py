@@ -1,5 +1,5 @@
 """
-TinkerHub CTF - Web Exploitation round (9 challenges + LANTERN prerequisite).
+TinkerHub CTF - Web Exploitation round (9 challenges + the /dossier prerequisite).
 
 ch1 : view page source          - flag hidden in raw HTML, invisible when rendered
 ch2 : robots.txt / unlinked page - flag on a page not linked anywhere

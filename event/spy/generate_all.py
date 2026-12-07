@@ -1,8 +1,8 @@
 """
-TinkerHub CTF - LANTERN prerequisite challenge files.
+TinkerHub CTF - prerequisite challenge files.
 
-Regenerates every downloadable file for the spy-story prerequisite
-challenges, deterministically, straight into webapp/static/challenges/.
+Regenerates every downloadable file for the prerequisite challenges,
+deterministically, straight into webapp/static/challenges/.
 Organizer-only script - not shown to participants. Python standard library
 only, plus the `git` command for Loose Lips.
 
@@ -68,21 +68,21 @@ def write_bytes(name, data):
 
 # --- 1. The Agent's Cipher ----------------------------------------------------
 
-# Fennel's message. Encoded as: ROT13 first, then Base64 (so players must undo
+# The intercepted message. Encoded as: ROT13 first, then Base64 (so players must undo
 # Base64 first, then ROT13).
 TRANSMISSION = f"""\
-Heron, this is Fennel.
+Intercepted from the TinkerCorp internal mail relay.
 
 TinkerCorp moves its backup drives every Thursday at 02:00 through the
 loading dock. The night guard spends that hour losing at chess to the
 vending machine. The vending machine is winning.
 
-Proof this channel is clean: {FLAG_CIPHER}
+Verification code: {FLAG_CIPHER}
 
-Burn after reading. Actually, don't. The smoke alarm is the only thing in
-this building that works.
+Please delete this message after reading. Actually, don't. The smoke alarm
+is the only thing in this building that works.
 
-- F
+- Facilities
 """
 
 
@@ -284,14 +284,14 @@ def make_hash_challenge():
 
     target = hashlib.md5(HASH_PASSWORD.encode()).hexdigest()
     write_text("vault_dump.txt", f"""\
-TinkerCorp staff vault - partial export (recovered by Fennel)
+TinkerCorp staff vault - partial export (leaked)
 Storage: MD5, no salt
 ------------------------------------------------------------
 username      password_md5
 o.brandt      {target}
 ------------------------------------------------------------
-Fennel's note: Otto from IT picks his passwords from a list of
-"fun words" pinned above his desk. I copied the list: wordlist.txt
+Note: Otto from IT picks his passwords from a list of "fun words"
+pinned above his desk. The list is in wordlist.txt
 """)
 
     write_text("hash_starter.py", f"""\
@@ -451,7 +451,7 @@ def make_loose_lips_challenge():
 # --- 5. Locked Briefcase ------------------------------------------------------
 # A ZipCrypto-protected zip (the classic "Zip 2.0" encryption that unzip,
 # 7-Zip and Windows Explorer can all open). The password is built from two
-# details in Fennel's desk note: first car's name + office door number.
+# details in the desk note: first car's name + office door number.
 
 def _crc_table():
     table = []
@@ -528,16 +528,16 @@ Inventory:
                 encrypted_zip([("briefcase_contents.txt", contents.encode())], BRIEFCASE_PASSWORD, seed=417))
 
     write_text("desk_note.txt", """\
-Heron - Fennel again.
+Desk survey: Dorian Vell, Head of Facilities.
 
-Dorian Vell (Head of Facilities) keeps a locked zip on the shared drive,
-locked_briefcase.zip. I copied it. I also had ten seconds alone at his desk.
+Dorian keeps a locked zip on the shared drive, locked_briefcase.zip.
+A copy got out. So did a look at his desk.
 
 Sticky note on his monitor, word for word:
   "briefcase pw = name of my first car + my office door number.
    all lowercase, no spaces. DO NOT FORGET AGAIN, DORIAN."
 
-What else I saw on the desk:
+What else is on the desk:
   - Framed photo of Dorian next to a tiny green hatchback. Caption:
     "Me and my first car, Gherkin. Rest in peace, 2014."
   - Photo of his current car, a grey estate he calls "The Fridge".
@@ -545,9 +545,7 @@ What else I saw on the desk:
   - The sign on his office door: "D. VELL - FACILITIES - ROOM 417".
   - A mug that says "World's Okayest Boss". Accurate.
 
-He uses personal details as passwords. Please tell me we don't.
-
-- F
+Reminder: personal details make bad passwords.
 """)
 
 

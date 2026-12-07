@@ -2,7 +2,9 @@
 Challenge board: a picoCTF-style front end for the workshop.
 
 Reads ctfd-import/challenges.yml, so that file stays the single source of
-truth. Flags are checked server-side and never sent to the browser. Runs in
+truth. The story (mission briefings) is kept apart in ctfd-import/operations.yml
+and shown under /operations.
+ Flags are checked server-side and never sent to the browser. Runs in
 its own container, separate from the deliberately vulnerable web app.
 """
 import hmac
@@ -23,6 +25,18 @@ with open(DATA_FILE, encoding="utf-8") as f:
 
 CATEGORIES = list(dict.fromkeys(c["category"] for c in CHALLENGES))
 
+# The story lives only here, in operations.yml next to the challenges file.
+OPERATIONS_FILE = os.environ.get(
+    "OPERATIONS_FILE", os.path.join(os.path.dirname(DATA_FILE), "operations.yml")
+)
+try:
+    with open(OPERATIONS_FILE, encoding="utf-8") as f:
+        _story = yaml.safe_load(f) or {}
+except FileNotFoundError:
+    _story = {}
+OPERATIONS = _story.get("operations", [])
+AGENCY = _story.get("agency", "")
+
 
 def server_host():
     """The address the participant used to reach the board."""
@@ -40,6 +54,13 @@ def rich(text):
     """Escape everything, then turn `backticks` into <code>."""
     html = str(escape(fill_host(text.strip())))
     return Markup(re.sub(r"`([^`]+)`", r"<code>\1</code>", html))
+
+
+@app.template_filter("paragraphs")
+def paragraphs(text):
+    """Blank line = new paragraph; single line breaks are joined so text reflows."""
+    blocks = re.split(r"\n\s*\n", text.strip())
+    return Markup("".join(f"<p>{rich(' '.join(block.split()))}</p>" for block in blocks if block.strip()))
 
 
 def resources(challenge):
@@ -83,6 +104,22 @@ def challenge(number):
     return render_template(
         "challenge.html", number=number, total=len(CHALLENGES), challenge=item,
         description=description, links=links, target=target,
+    )
+
+
+@app.route("/operations")
+def operations():
+    numbered = list(enumerate(OPERATIONS, start=1))
+    return render_template("operations.html", operations=numbered, agency=AGENCY)
+
+
+@app.route("/operations/<int:number>")
+def operation(number):
+    if not 1 <= number <= len(OPERATIONS):
+        abort(404)
+    return render_template(
+        "operation.html", number=number, total=len(OPERATIONS),
+        op=OPERATIONS[number - 1], agency=AGENCY,
     )
 
 

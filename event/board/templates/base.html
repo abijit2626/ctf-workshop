@@ -9,9 +9,11 @@
 <body>
   <header>
     <a href="/" class="brand">TinkerHub CTF</a>
+    <nav><a href="/">Challenges</a> <a href="/operations">Operations</a></nav>
     <span id="progress"></span>
   </header>
   <main>{% block main %}{% endblock %}</main>
   <script src="/static/board.js"></script>
+  {% block scripts %}{% endblock %}
 </body>
 </html>

@@ -5,7 +5,6 @@
 <article id="challenge" data-id="{{ number }}" data-hints="{{ challenge.hints|length }}">
   <p class="muted">{{ challenge.category }} · {{ challenge.value }} points</p>
   <h1>{{ challenge.title }}</h1>
-  {% if challenge.prepares_for %}<p><span class="badge">Prepares you for: {{ challenge.prepares_for }}</span></p>{% endif %}
   <p class="description">{{ description|rich }}</p>
 
   {% if links or target %}

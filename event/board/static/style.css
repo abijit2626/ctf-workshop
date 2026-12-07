@@ -12,7 +12,6 @@ a { color:var(--accent); }
 .card .done { visibility:hidden; color:var(--good); font-size:14px; }
 .card.solved { border-color:var(--good); }
 .card.solved .done { visibility:visible; }
-.badge { align-self:flex-start; display:inline-block; font-size:12px; font-weight:600; color:var(--accent); border:1px solid var(--accent); border-radius:999px; padding:1px 10px; }
 .description { white-space:pre-line; }
 .box { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:4px 16px; }
 code { background:#0a0e17; padding:2px 6px; border-radius:4px; overflow-wrap:anywhere; }
@@ -23,3 +22,9 @@ form { display:flex; gap:8px; flex-wrap:wrap; }
 input { flex:1; min-width:220px; padding:8px 12px; border-radius:8px; border:1px solid var(--line); background:var(--panel); color:var(--text); font:inherit; }
 .good { color:var(--good); } .bad { color:var(--bad); }
 .pager { display:flex; justify-content:space-between; margin-top:32px; }
+header nav { display:flex; gap:16px; }
+.briefing { border-left:4px solid var(--accent); }
+.objectives { list-style:none; padding:0; }
+.objectives li { margin-bottom:8px; }
+.objectives input { flex:none; min-width:0; width:18px; height:18px; padding:0; margin-right:8px; vertical-align:-3px; accent-color:var(--accent); }
+textarea { width:100%; padding:10px 12px; border-radius:8px; border:1px solid var(--line); background:var(--panel); color:var(--text); font:inherit; resize:vertical; }
