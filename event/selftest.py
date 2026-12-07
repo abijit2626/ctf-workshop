@@ -1,7 +1,11 @@
 """
-Automated end-to-end check for all 17 challenge flags across all 3 rounds.
+Automated end-to-end check for all 19 challenge flags across all 4 categories.
 Run after `./event.sh up`. Exits non-zero if anything is broken.
 """
+import base64
+import codecs
+import json
+import re
 import socket
 import subprocess
 import sys
@@ -33,6 +37,9 @@ EXPECTED = {
     "stego_exif": "flag{ex1f_d4t4_l34ks}",
     "stego_ext_mismatch": "flag{n0t_4_txt_f1l3}",
     "stego_lsb": "flag{ls8_ls_my_f4v0r1t3}",
+    # SHADOWLINE prerequisites
+    "spy_cipher": "flag{tw0_l4y3rs_0f_d1sgu1s3}",
+    "spy_redacted": "flag{bl4ck_b4rs_c0v3r_n0th1ng}",
 }
 
 results = []
@@ -236,18 +243,58 @@ def main():
         ).stdout.strip()
         check("LSB decode matches flag", out == EXPECTED["stego_lsb"], out)
 
-    print("\n=== Challenge board ===")
+    print("\n=== SHADOWLINE prerequisites ===")
     try:
-        with urllib.request.urlopen("http://localhost:8000/", timeout=5) as r:
-            board = r.read().decode()
-        check("board lists all 17 challenges", board.count('class="card"') == 17)
+        with urllib.request.urlopen(f"{WEB_BASE}/static/challenges/intercepted_transmission.txt", timeout=5) as r:
+            transmission = r.read().decode("ascii")
+        check("intercepted_transmission.txt downloadable via portal", len(transmission) > 0)
+        check("cipher flag not readable in the raw file", EXPECTED["spy_cipher"] not in transmission)
+        unpacked = base64.b64decode(transmission).decode()
+        check("cipher flag still hidden after Base64 alone", EXPECTED["spy_cipher"] not in unpacked)
+        check("cipher Base64 layer shows ROT13'd flag", "synt{" in unpacked)
+        decoded = codecs.decode(unpacked, "rot13")
+        check("cipher Base64 then ROT13 gives the flag", EXPECTED["spy_cipher"] in decoded)
+        check("cipher decoded message is from Wren", "this is Wren" in decoded)
+    except Exception as e:
+        check("cipher transmission decodes", False, str(e))
+
+    dossier, _ = http_get("/dossier")
+    check("dossier page has real block redactions", len(re.findall(r'class="redact">█+</span>', dossier)) >= 5)
+    fake = re.search(r'class="redact">([^<█]+)</span>', dossier)
+    check("dossier fake redaction holds the exact flag", bool(fake) and fake.group(1).strip() == EXPECTED["spy_redacted"])
+    check("dossier redaction is black text on black", re.search(r"\.redact\s*\{[^}]*background:\s*#000;\s*color:\s*#000", dossier) is not None)
+    check("dossier linked from portal home", 'href="/dossier"' in http_get("/")[0])
+
+    print("\n=== Challenge board ===")
+    board_base = "http://localhost:8000"
+
+    def board_submit(number, flag):
         req = urllib.request.Request(
-            "http://localhost:8000/challenge/1/submit",
-            data=('{"flag": "%s"}' % EXPECTED["recon_diagnostics"]).encode(),
+            f"{board_base}/challenge/{number}/submit",
+            data=json.dumps({"flag": flag}).encode(),
             headers={"Content-Type": "application/json"},
         )
         with urllib.request.urlopen(req, timeout=5) as r:
-            check("board accepts a correct flag", b"true" in r.read())
+            return json.load(r)["correct"]
+
+    try:
+        with urllib.request.urlopen(board_base + "/", timeout=5) as r:
+            board = r.read().decode()
+        check("board lists all 19 challenges", board.count('class="card"') == 19)
+        check("board shows prepares-for badges", board.count("Prepares you for: Op 1") == 2)
+        check("board accepts a correct flag", board_submit(1, EXPECTED["recon_diagnostics"]))
+        for number, key, title in ((18, "spy_cipher", "The Agent&#39;s Cipher"), (19, "spy_redacted", "Redacted")):
+            name = title.replace("&#39;", "'")
+            with urllib.request.urlopen(f"{board_base}/challenge/{number}", timeout=5) as r:
+                page = r.read().decode()
+            check(f"board challenge {number} page is {name}", f"<h1>{title}</h1>" in page and "Prepares you for: Op 1" in page)
+            hints = []
+            for i in range(3):
+                with urllib.request.urlopen(f"{board_base}/challenge/{number}/hint/{i}", timeout=5) as r:
+                    hints.append(json.load(r)["html"])
+            check(f"board challenge {number} has 3 hints", all(hints))
+            check(f"board challenge {number} accepts its flag", board_submit(number, EXPECTED[key]))
+            check(f"board challenge {number} rejects a wrong flag", not board_submit(number, "flag{wrong}"))
     except Exception as e:
         check("board reachable", False, str(e))
 

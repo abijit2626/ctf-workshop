@@ -1,13 +1,14 @@
 # TinkerHub CTF - Full One-Day Event
 
-17 challenges across 3 rounds: Network Recon, Web Exploitation, and
-Steganography. Fully offline at runtime, Dockerized, self-testing.
+19 challenges across 4 categories: Network Recon, Web Exploitation,
+Steganography, and Cryptography. Fully offline at runtime, Dockerized, self-testing.
 
 | Round | # | Notes |
 |---|---|---|
 | Network Recon | 4 | 1 marked stretch |
 | Web Exploitation | 9 | |
 | Steganography | 4 | 1 marked stretch |
+| SHADOWLINE prerequisites | 2 | Cryptography + Web, spy story, "Prepares you for: Op 1" |
 
 Full challenge list, descriptions, point values, flags, and tiered hints are
 in `ctfd-import/challenges.yml`. Organizer solve-steps are in `ANSWERS.md`.
@@ -29,7 +30,7 @@ cd event
 ```
 
 This builds both containers, starts them, runs an automated test of **all
-17 flags** (recon banners/protocols, every web bug, every stego file), and
+19 flags** (recon banners/protocols, every web bug, every stego file), and
 prints the exact IP/ports to give participants - auto-detected from the
 host's network route. If anything fails, it says so and refuses to print
 "ready", so you never run the event on something broken.
@@ -70,13 +71,13 @@ skills (port scanning, banner grabbing, protocol interaction).
 description, point value, flag, and 2-3 tiered hints with costs) for every
 challenge - not a native CTFd export/import zip. That internal export
 format is version-specific, and shipping a wrong one can silently fail to
-import, so the safer path with only 17 challenges is:
+import, so the safer path with only 19 challenges is:
 
 1. Stand up CTFd (`docker run` or their own docker-compose - see
    [CTFd's install docs](https://docs.ctfd.io/) offline-cached if needed).
 2. In CTFd admin: Challenges -> create one per entry in `challenges.yml`,
    using it as your source of truth (category, description, points, flag,
-   hints + hint costs). Budget 60-90 minutes for all 17.
+   hints + hint costs). Budget 60-90 minutes for all 19.
 3. In each description, replace `<SERVER_IP>` with the actual LAN IP
    `./event.sh up` prints on event day (it may differ from any IP used
    during testing).
@@ -104,11 +105,12 @@ clicking through the UI, ask and I'll write that script.
 ```
 event/
 ├── event.sh                 # one-command build/start/test/reset/down
-├── selftest.py               # automated check of all 17 flags
+├── selftest.py               # automated check of all 19 flags
 ├── docker-compose.yml
 ├── recon/                    # Round 1 target (6 TCP ports, stdlib only)
-├── webapp/                   # Round 2 Flask app (9 routes) + stego downloads
+├── webapp/                   # Round 2 Flask app (9 routes + /dossier) + downloads
 ├── stego/                    # Round 3 file generator + organizer decode tools
+├── spy/                      # SHADOWLINE prerequisite file generator
 ├── ctfd-import/challenges.yml # participant-facing text: descriptions + hints
 ├── ANSWERS.md                 # organizer-only: solve steps + flags
 └── README.md                  # this file

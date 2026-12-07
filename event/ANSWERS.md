@@ -1,6 +1,6 @@
 # Answer Key (organizer reference - not for participants)
 
-Full solve steps + flags for all 17 challenges. Replace `<ip>` with the LAN
+Full solve steps + flags for all 19 challenges. Replace `<ip>` with the LAN
 IP printed by `./event.sh up`. Tiered hints (for participants) live in
 `ctfd-import/challenges.yml`, not here.
 
@@ -119,7 +119,38 @@ Flag is encoded in the least-significant bit of each pixel's R/G/B values.
 
 ---
 
+## SHADOWLINE prerequisites (spy story)
+
+Appended after the stego round, so they are board challenges 18 and 19.
+Both prepare players for Op 1. Regenerate the download with
+`python3 spy/generate_all.py`.
+
+### 18. The Agent's Cipher (`intercepted_transmission.txt`) - `flag{tw0_l4y3rs_0f_d1sgu1s3}`
+Wren's message was ROT13'd, then Base64'd. Undo in reverse order:
+```
+base64 -d intercepted_transmission.txt | tr 'A-Za-z' 'N-ZA-Mn-za-m'
+```
+CyberChef: "From Base64", then "ROT13". After Base64 alone the flag shows as
+`synt{gj0_y4l3ef_0s_q1fth1f3}`. Running ROT13 first
+gives garbage, which is the point of "order matters". The description's
+"turned halfway round the alphabet" is the ROT13 clue.
+
+### 19. Redacted (`/dossier`) - `flag{bl4ck_b4rs_c0v3r_n0th1ng}`
+Six bars are real: the text was replaced with `█` characters, nothing to
+recover. The bar after "Night door code" in section 3 is fake: the real text
+is styled `background:#000; color:#000`. The redaction log at the bottom says
+section 3 was done with a "black highlighter". Any of these reveal it:
+- Drag-select across the bar (it highlights in yellow).
+- Ctrl+A, Ctrl+C, paste into a text editor.
+- Ctrl+U, search for `flag{`.
+
+Different from Company Announcements (ch1): there the text is invisible
+(white on white, unselectable); here it is visibly "redacted" and the lesson
+is that covering text is not removing it.
+
+---
+
 ## Full verification in one command
 
 `./event.sh test` (or `./event.sh up`, which runs this automatically) checks
-all 17 flags end-to-end and refuses to print "ready" if anything's broken.
+all 19 flags end-to-end and refuses to print "ready" if anything's broken.

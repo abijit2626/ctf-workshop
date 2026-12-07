@@ -1,6 +1,6 @@
 # TinkerHub CTF - Challenge definitions for CTFd
 #
-# 17 challenges across 3 categories. This is a structured reference, not a
+# 19 challenges across 4 categories. This is a structured reference, not a
 # native CTFd export/import zip (that format is a specific internal database
 # dump tied to a CTFd version, and shipping a wrong one can silently fail to
 # import). With only 17 challenges, the fastest reliable path is entering
@@ -14,6 +14,8 @@
 #   value: points awarded for a correct flag
 #   flag: exact string participants submit (type: static, case-sensitive)
 #   hints: ordered list, each with its own unlock cost in points
+#   prepares_for: optional; the story operation this challenge trains for
+#                 (e.g. "Op 1"). Shown on the board as a small badge.
 
 challenges:
 
@@ -425,3 +427,74 @@ challenges:
           colours R, G, B, pixel order Row, bit 0. Coding way: fill in the
           blank in `lsb_starter.py` (`value & 1`). The message ends at
           `@@END@@`.
+
+  # ====================== SHADOWLINE PREREQUISITES (spy story) ======================
+  # Appended at the end so the board numbers of the challenges above stay the
+  # same. The board still groups every challenge under its category.
+
+  - title: "The Agent's Cipher"
+    category: "Cryptography"
+    value: 75
+    prepares_for: "Op 1"
+    flag: "flag{tw0_l4y3rs_0f_d1sgu1s3}"
+    description: |
+      Welcome to SHADOWLINE, agent. Your handler, Kestrel, has a first job
+      for you. Our source inside TinkerCorp, codename Wren, sent a message
+      last night. We intercepted our own transmission (yes, really) and
+      now nobody here remembers how to read it.
+
+      Kestrel's note: "Wren always wraps messages twice. First every letter
+      is turned halfway round the alphabet, then the result is packed for
+      the wire. To read it, unwrap in reverse order."
+
+      File: `intercepted_transmission.txt`
+    hints:
+      - cost: 0
+        content: >
+          The file is a wall of letters and numbers, sometimes ending in
+          `=`. That is not a secret code, it is a common way of packing text
+          so it travels safely, called Base64. Unpacking it is the first
+          step. The text you get will still look like nonsense: that is the
+          second wrap.
+      - cost: 0
+        content: >
+          Open CyberChef and paste the file in. Add the "From Base64"
+          operation first, then "ROT13" (it turns every letter 13 places,
+          which is halfway round the 26-letter alphabet). On the command
+          line, `base64 -d` unpacks and `tr` can swap letters.
+      - cost: 0
+        content: >
+          Run `base64 -d intercepted_transmission.txt | tr 'A-Za-z'
+          'N-ZA-Mn-za-m'`. The order matters: Base64 first, ROT13 second.
+          After the first step only, you will see `synt{...}`, which is
+          `flag{...}` still turned by 13.
+
+  - title: "Redacted"
+    category: "Web Exploitation"
+    value: 75
+    prepares_for: "Op 1"
+    flag: "flag{bl4ck_b4rs_c0v3r_n0th1ng}"
+    description: |
+      Wren copied a TinkerCorp dossier before it went to the shredder.
+      Most of it is blacked out. Kestrel thinks one of the black bars was
+      done in a hurry, and that a black bar is not always the same as
+      missing text. Read the whole page, including the small print.
+
+      `http://<SERVER_IP>:5000/dossier`
+    hints:
+      - cost: 0
+        content: >
+          Some bars had their words deleted and replaced with block
+          characters. Others may only have the words painted black, like
+          using a black highlighter on paper. Painted-over words are still
+          there. The note at the bottom of the page says which section to
+          look at.
+      - cost: 0
+        content: >
+          Try to select the text under the bars with your mouse (click and
+          drag), or press Ctrl+A then Ctrl+C and paste into a text editor.
+          You can also view the page source with Ctrl+U.
+      - cost: 0
+        content: >
+          Drag your mouse across the black bar after "Night door code" in
+          section 3, or press Ctrl+U and search (Ctrl+F) for `flag{`.

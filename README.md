@@ -14,7 +14,7 @@ to the right tool or technique, then a near-solution.
 | Path | What it is |
 |---|---|
 | [`demo/`](demo) | A 4-challenge working slice, built to pitch the concept to the club |
-| [`event/`](event) | The full 17-challenge one-day event |
+| [`event/`](event) | The full 19-challenge one-day event |
 | `message.txt` | The original design brief the full build was scoped from |
 
 ### `demo/` — the pitch
@@ -51,7 +51,7 @@ These shaped almost every technical decision in the repo:
 - **One command to stand up.** `./event.sh up` builds, starts, tests, and
   prints the LAN IP and ports to hand to participants — auto-detected from
   the host's network route, not `localhost`.
-- **Self-testing.** The automated checks validate all 17 flags at startup:
+- **Self-testing.** The automated checks validate all 19 flags at startup:
   recon banners and protocols, every web bug, every stego file. If any check
   fails it says so and refuses to print "ready" — nobody wants to find a
   broken challenge with a room full of people waiting.

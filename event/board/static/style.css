@@ -12,6 +12,7 @@ a { color:var(--accent); }
 .card .done { visibility:hidden; color:var(--good); font-size:14px; }
 .card.solved { border-color:var(--good); }
 .card.solved .done { visibility:visible; }
+.badge { align-self:flex-start; display:inline-block; font-size:12px; font-weight:600; color:var(--accent); border:1px solid var(--accent); border-radius:999px; padding:1px 10px; }
 .description { white-space:pre-line; }
 .box { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:4px 16px; }
 code { background:#0a0e17; padding:2px 6px; border-radius:4px; overflow-wrap:anywhere; }
