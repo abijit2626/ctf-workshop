@@ -1,15 +1,9 @@
-// Progress is kept in this browser only. There is no leaderboard.
-const KEY = "solved";
-function load() {
-  try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch { return []; }
-}
-function save(list) {
-  try { localStorage.setItem(KEY, JSON.stringify(list)); } catch {}
-}
+// Challenge board behaviour. Progress goes through the shared Progress module.
 function showProgress() {
-  const solved = load();
-  document.getElementById("progress").textContent = solved.length + " solved";
-  document.querySelectorAll(".card").forEach((card) => {
+  const solved = Progress.solvedChallenges();
+  const counter = document.getElementById("progress");
+  if (counter) counter.textContent = solved.length + " solved";
+  document.querySelectorAll(".card[data-id]").forEach((card) => {
     card.classList.toggle("solved", solved.includes(card.dataset.id));
   });
 }
@@ -51,7 +45,7 @@ if (article) {
       const { correct } = await res.json();
       result.textContent = correct ? "✓ Correct! Nice work." : "Not quite. Check the flag and try again.";
       result.className = correct ? "good" : "bad";
-      if (correct && !load().includes(id)) { save([...load(), id]); showProgress(); }
+      if (correct) { Progress.markChallengeSolved(id); showProgress(); }
     } catch {
       result.textContent = "Could not reach the server.";
       result.className = "bad";

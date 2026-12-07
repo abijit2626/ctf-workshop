@@ -34,8 +34,29 @@ try:
         _story = yaml.safe_load(f) or {}
 except FileNotFoundError:
     _story = {}
-OPERATIONS = _story.get("operations", [])
+SETS = _story.get("sets", [])
 AGENCY = _story.get("agency", "")
+HANDLER = _story.get("handler", "")
+
+# Flat lookups so a stage or set can be found by id.
+OPS_BY_ID, SET_OF_OP = {}, {}
+for _set in SETS:
+    for _op in _set.get("operations", []):
+        OPS_BY_ID[_op["id"]] = _op
+        SET_OF_OP[_op["id"]] = _set
+SET_BY_ID = {_set["id"]: _set for _set in SETS}
+
+# Which operation each prerequisite prepares you for (title -> operation name),
+# and the reverse, so the board can cross-link them.
+PREPARES = {c["title"]: c["prepares_for"] for c in CHALLENGES if c.get("prepares_for")}
+
+
+def _match(given, expected):
+    return hmac.compare_digest(str(given).strip().encode(), str(expected).strip().encode())
+
+
+def _norm_phrase(text):
+    return " ".join(str(text).split()).upper()
 
 
 def server_host():
@@ -109,17 +130,72 @@ def challenge(number):
 
 @app.route("/operations")
 def operations():
-    numbered = list(enumerate(OPERATIONS, start=1))
-    return render_template("operations.html", operations=numbered, agency=AGENCY)
+    return render_template("operations.html", sets=SETS, agency=AGENCY, handler=HANDLER)
 
 
-@app.route("/operations/<int:number>")
-def operation(number):
-    if not 1 <= number <= len(OPERATIONS):
+@app.route("/operations/<op_id>")
+def operation(op_id):
+    op = OPS_BY_ID.get(op_id)
+    if op is None:
         abort(404)
+    the_set = SET_OF_OP[op_id]
+    # Link each named skill to its prerequisite challenge, if one exists.
+    titles = {c["title"]: n for n, c in enumerate(CHALLENGES, start=1)}
+    skills = [(name, titles.get(name)) for name in op.get("skills", [])]
     return render_template(
-        "operation.html", number=number, total=len(OPERATIONS),
-        op=OPERATIONS[number - 1], agency=AGENCY,
+        "operation.html", op=op, set=the_set, agency=AGENCY, handler=HANDLER, skills=skills,
+    )
+
+
+def _stage(op_id, number):
+    op = OPS_BY_ID.get(op_id)
+    if op is None:
+        abort(404)
+    stages = op.get("stages", [])
+    if not 1 <= number <= len(stages):
+        abort(404)
+    return op, stages[number - 1]
+
+
+@app.route("/operations/<op_id>/stage/<int:number>/hint/<int:index>")
+def operation_hint(op_id, number, index):
+    _op, stage = _stage(op_id, number)
+    hints = stage.get("hints", [])
+    if not 0 <= index < len(hints):
+        abort(404)
+    return jsonify(html=str(rich(hints[index]["content"])))
+
+
+@app.route("/operations/<op_id>/stage/<int:number>/submit", methods=["POST"])
+def operation_submit(op_id, number):
+    _op, stage = _stage(op_id, number)
+    expected = stage.get("flag")
+    if not expected:
+        return jsonify(correct=False, locked=True)  # coming-soon stage, no flag yet
+    data = request.get_json(silent=True)
+    given = data.get("flag", "") if isinstance(data, dict) else ""
+    correct = _match(given, expected)
+    return jsonify(
+        correct=correct,
+        fragment=stage.get("fragment") if correct else None,
+        set_id=SET_OF_OP[op_id]["id"] if correct else None,
+    )
+
+
+@app.route("/operations/set/<set_id>/final", methods=["POST"])
+def set_final(set_id):
+    the_set = SET_BY_ID.get(set_id)
+    if the_set is None or not the_set.get("final"):
+        abort(404)
+    final = the_set["final"]
+    data = request.get_json(silent=True)
+    given = data.get("answer", "") if isinstance(data, dict) else ""
+    correct = _norm_phrase(given) == _norm_phrase(final["answer"])
+    if not correct:
+        return jsonify(correct=False)
+    return jsonify(
+        correct=True, flag=final["flag"],
+        ending_title=final["ending_title"], ending_body=fill_host(final["ending_body"]).strip(),
     )
 
 

@@ -201,7 +201,61 @@ open it.
 
 ---
 
+## Operations - Set 1: Infiltration (story campaign)
+
+Operations are at `http://<ip>:8000/operations`. They chain prerequisite
+skills into one story inside TinkerCorp (agency SHADOWLINE, handler Kestrel,
+source Wren). Set 1 = Op 1 + Op 2; four fragments combine into the set flag.
+All target files are built by `python3 corp/generate_corp.py` (needs Pillow).
+
+Two shared targets (both on the event host):
+- corp file share, port `10021` (talk to it with `nc`, anonymous login)
+- corp intranet, `http://<ip>:10080` (a vulnerable Flask site)
+
+### Op 1 "Opening Move"
+1. **Find the building** - `flag{f0und_th3_bu1ld1ng}`
+   `nmap` the host; `nc <ip> 10021`. The file-share welcome banner prints it.
+2. **The dead drop** - `flag{d34d_dr0p_r0t_47}`  (fragment [1/4] THE)
+   `nc <ip> 10021`, then `USER anonymous` / `PASS x` / `LIST` /
+   `RETR weather_report.txt`. Decode: `base64 -d | tr 'A-Za-z' 'N-ZA-Mn-za-m'`.
+   Wren's note names recruit Meera Nair, employee 2047.
+3. **The cover story** - `flag{r3d4ct10n_str1k3s_ag41n}`
+   `RETR IT_onboarding.txt` (username = firstname.lastname; first-day password
+   = `Tinker@` + employee number). `RETR security_dossier.html`, open it, and
+   select the fake black bar in section 2: it reveals `/staff-portal-login`
+   and the flag.
+4. **The side door** - `flag{s1d3_d00r_w1d3_0p3n}`  (fragment [2/4] NEST)
+   Intranet home hides the login; `robots.txt` and a source comment reveal
+   `/staff-portal-login`. Log in `meera.nair` / `Tinker@2047` (only her
+   unchanged default still works). The welcome token is the flag.
+
+### Op 2 "Night Shift"
+1. **Find the admin** - `flag{1d0r_f1nds_th3_adm1n}`
+   Profile loads `/api/employees/2047` (Network tab). No ownership check;
+   browse IDs. `/api/employees/2041` is the IT admin, Arjun Menon - flag in
+   the record.
+2. **The careless selfie** - `flag{3x1f_s3lf13_l34ks}`  (fragment [3/4] IS)
+   Download his photo (`/intranet-static/photos/2041.jpg`), `exiftool` it.
+   The User Comment leaks the flag and helpdesk ticket #4471.
+3. **Read the ticket** - `flag{sql1_r34ds_4ll_t1ck3ts}`
+   Helpdesk search is SQL-injectable. Search `%' OR '1'='1' -- ` (trailing
+   space). Ticket #4471 holds Arjun's temp password and the flag.
+4. **Admin access** - `flag{n1ght_sh1ft_cl0ck3d_0ut}`  (fragment [4/4] OPEN)
+   Log out, log in `arjun.menon` / `Helpdesk-Temp-4471`. The admin profile
+   shows the flag and mentions the ops server (the Set 2 hook).
+
+### Set 1 final
+Enter the four fragments in order - `THE NEST IS OPEN` - in the "Final
+transmission" box on the Operations page. Set flag `flag{th3_n3st_1s_0p3n}`,
+then the "INFILTRATION COMPLETE" ending.
+
+Set 2 (Nightingale) is shown as "Coming soon": briefings and stage titles
+only, no targets or flags yet (it needs the per-player server from the
+account system).
+
+---
+
 ## Full verification in one command
 
 `./event.sh test` (or `./event.sh up`, which runs this automatically) checks
-all 23 flags end-to-end and refuses to print "ready" if anything's broken.
+all challenges and Operations Set 1 end-to-end and refuses to print "ready" if anything's broken.

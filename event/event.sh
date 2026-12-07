@@ -30,8 +30,11 @@ print_cheatsheet() {
     echo " Web portal + stego downloads:  http://${ip}:5000"
     echo " Network Recon target:          ${ip}"
     echo "   ports: 2121, 9200, 7331, 2100, 4444, 8080"
+    echo " Operations Set 1 targets:      ${ip}"
+    echo "   corp file share (nc):        port 10021"
+    echo "   corp intranet (web):         http://${ip}:10080"
     echo ""
-    echo " Challenge text and hints come from ctfd-import/challenges.yml"
+    echo " Challenges: ctfd-import/challenges.yml  Operations: operations.yml"
     echo "=================================================================="
     echo ""
 }
@@ -40,7 +43,7 @@ up() {
     start_podman_socket_if_needed
     echo "==> Building and starting containers..."
     docker compose up -d --build
-    echo "==> Running self-test (17 flags across 3 rounds)..."
+    echo "==> Running self-test (challenges + Operations Set 1)..."
     if python3 selftest.py; then
         print_cheatsheet
     else

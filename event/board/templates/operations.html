@@ -2,19 +2,55 @@
 {% block title %}Operations{% endblock %}
 {% block main %}
 <h1>Operations</h1>
-<p class="muted">Briefings from your handler. Your notes and ticks stay in this browser.</p>
-{% if operations %}
-<div class="grid">
-  {% for number, op in operations %}
-  <a class="card op-card" href="/operations/{{ number }}">
-    <span class="muted">Operation {{ number }}</span>
-    <strong>{{ op.title }}</strong>
-    <span class="muted op-progress" data-op="{{ number }}" data-total="{{ op.objectives|length }}"></span>
-  </a>
-  {% endfor %}
+<p class="muted">{{ agency }} field operations. Your progress and notes stay in this browser.</p>
+
+{% for set in sets %}
+<section class="opset" data-set="{{ set.id }}" data-answer-len="{{ set.final.answer.split()|length if set.final else 0 }}">
+  <div class="set-head">
+    <h2>Set {{ loop.index }}: {{ set.name }}
+      {% if set.status != 'live' %}<span class="pill">Coming soon</span>{% endif %}
+    </h2>
+    <p class="muted">{{ set.tagline }}</p>
+  </div>
+
+  <div class="grid">
+    {% for op in set.operations %}
+    <a class="card op-card" href="/operations/{{ op.id }}">
+      <span class="muted">{{ op.codename or op.name }}</span>
+      <strong>{{ op.name }}</strong>
+      {% if op.status == 'coming_soon' or set.status != 'live' %}
+        <span class="muted">Briefing available · stages open later</span>
+      {% else %}
+        <span class="muted op-progress" data-op="{{ op.id }}" data-total="{{ op.stages|length }}"></span>
+      {% endif %}
+    </a>
+    {% endfor %}
+  </div>
+
+  {% if set.status == 'live' and set.final %}
+  <div class="box final" data-set="{{ set.id }}">
+    <h3>Final transmission</h3>
+    <p>{{ set.final.prompt|rich }}</p>
+    <p class="muted">Fragments recovered: <span class="frag-list" data-set="{{ set.id }}">none yet</span></p>
+    <form class="final-form" data-set="{{ set.id }}">
+      <input name="answer" placeholder="assemble the fragments" autocomplete="off" required>
+      <button type="submit">Transmit</button>
+    </form>
+    <p class="final-result" role="status"></p>
+  </div>
+  {% elif set.note %}
+  <div class="box"><p class="muted">{{ set.note|rich }}</p></div>
+  {% endif %}
+</section>
+{% endfor %}
+
+<div id="ending" class="ending" hidden>
+  <div class="ending-inner">
+    <h1 id="ending-title"></h1>
+    <p id="ending-body"></p>
+    <p id="ending-flag" class="good"></p>
+    <button type="button" id="ending-close">Close</button>
+  </div>
 </div>
-{% else %}
-<p>No operations have been set up yet.</p>
-{% endif %}
 {% endblock %}
 {% block scripts %}<script src="/static/operations.js"></script>{% endblock %}

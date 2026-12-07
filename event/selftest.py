@@ -56,7 +56,8 @@ EXPECTED = {
 
 # The story lives only in the board's Operations section. None of these may
 # appear anywhere a prerequisite challenge shows text or files.
-STORY_WORDS = ("LANTERN", "Heron", "Fennel", "Prepares you for", "prepares_for")
+# The story campaign uses these names. Prerequisites must stay free of them.
+STORY_WORDS = ("SHADOWLINE", "Kestrel", "Wren")
 
 results = []
 BASE_DIR = __file__.rsplit("/", 1)[0] or "."
@@ -149,6 +150,8 @@ def main():
     check("board port reachable", wait_for_port(8000))
     for port in (2121, 9200, 7331, 2100, 4444, 8080):
         check(f"recon port {port} reachable", wait_for_port(port))
+    check("corp file share (10021) reachable", wait_for_port(10021))
+    check("corp intranet (10080) reachable", wait_for_port(10080))
 
     print("\n=== Network Recon ===")
     banner = raw_tcp_exchange(7331, [])
@@ -398,7 +401,8 @@ def main():
         with urllib.request.urlopen(board_base + "/", timeout=5) as r:
             board = r.read().decode()
         check("board lists all 23 challenges", board.count('class="card"') == 23)
-        check("board index has no story or badges", not any(w in board for w in STORY_WORDS))
+        check("board index shows prepares-for badges", board.count('class="badge"') == 6)
+        check("board index has no campaign story text", not any(w in board for w in STORY_WORDS))
         check("board accepts a correct flag", board_submit(1, EXPECTED["recon_diagnostics"]))
         spy_board = (
             (18, "spy_cipher", "The Agent&#39;s Cipher"), (19, "spy_redacted", "Redacted"),
@@ -422,28 +426,162 @@ def main():
     except Exception as e:
         check("board reachable", False, str(e))
 
-    print("\n=== Operations (the story section) ===")
+    print("\n=== Operations: corp file share (Op 1) ===")
+    FS = 10021
+    banner = raw_tcp_exchange(FS, [])
+    check("file share banner has the 'find the building' flag", "flag{f0und_th3_bu1ld1ng}" in banner)
+    listing = raw_tcp_exchange(FS, ["USER anonymous\r\n", "PASS x\r\n", "LIST\r\n", "QUIT\r\n"])
+    for name in ("weather_report.txt", "IT_onboarding.txt", "security_dossier.html"):
+        check(f"file share lists {name}", name in listing)
+    check("file share has about 10 files", 8 <= listing.count("-rw-r--r--") <= 12, str(listing.count("-rw-r--r--")))
+    drop = raw_tcp_exchange(FS, ["USER anonymous\r\n", "PASS x\r\n", "RETR weather_report.txt\r\n", "QUIT\r\n"])
+    packed = "".join(l for l in drop.splitlines() if l and not l[:3].isdigit())
+    try:
+        decoded = codecs.decode(base64.b64decode(packed).decode(), "rot13")
+    except Exception:
+        decoded = ""
+    check("dead drop is Base64 then ROT13", "flag{d34d_dr0p_r0t_47}" in decoded)
+    check("dead drop names the recruit", "Meera Nair" in decoded and "2047" in decoded)
+    check("dead drop flag not readable before decoding", "flag{d34d_dr0p_r0t_47}" not in drop)
+    dossier = raw_tcp_exchange(FS, ["USER anonymous\r\n", "PASS x\r\n", "RETR security_dossier.html\r\n", "QUIT\r\n"])
+    check("dossier fake redaction leaks the login path", "/staff-portal-login" in dossier)
+    check("dossier fake redaction holds the stage flag", "flag{r3d4ct10n_str1k3s_ag41n}" in dossier)
+    check("dossier has real block redactions too", "\u2588" in dossier)
+
+    print("\n=== Operations: corp intranet (Op 1 + Op 2) ===")
+    import http.cookiejar
+    INTRA = "http://localhost:10080"
+
+    def intranet_session():
+        jar = http.cookiejar.CookieJar()
+        return urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+
+    def post(opener, path, data):
+        body = urllib.parse.urlencode(data).encode()
+        with opener.open(INTRA + path, body, timeout=5) as r:
+            return r.read().decode()
+
+    def get(opener, path):
+        with opener.open(INTRA + path, timeout=5) as r:
+            return r.read().decode()
+
+    try:
+        home = urllib.request.urlopen(INTRA + "/", timeout=5).read().decode()
+        check("intranet home hides the login (found via source/robots)", "/staff-portal-login" not in home.split("<!--")[0])
+        check("intranet home source hints the side door", "side door" in home)
+        robots = urllib.request.urlopen(INTRA + "/robots.txt", timeout=5).read().decode()
+        check("intranet robots.txt discloses the login path", "/staff-portal-login" in robots)
+
+        # Op1 S4: only Meera's unchanged default works
+        other = intranet_session()
+        bad = post(other, "/staff-portal-login", {"username": "nadia.oommen", "password": "Tinker@2046"})
+        check("intranet rejects a changed-password account", "Login failed" in bad)
+        meera = intranet_session()
+        portal = post(meera, "/staff-portal-login", {"username": "meera.nair", "password": "Tinker@2047"})
+        check("intranet: Meera's default password logs in (side door)", "flag{s1d3_d00r_w1d3_0p3n}" in portal)
+
+        # Op2 S1: IDOR needs login, then exposes the admin
+        try:
+            urllib.request.urlopen(INTRA + "/api/employees/2041", timeout=5)
+            unauth = False
+        except urllib.error.HTTPError as e:
+            unauth = e.code == 401
+        check("intranet API requires login", unauth)
+        admin_json = get(meera, "/api/employees/2041")
+        check("intranet IDOR exposes the admin record + flag", "flag{1d0r_f1nds_th3_adm1n}" in admin_json and "Administrator" in admin_json)
+
+        # Op2 S2: EXIF on the admin photo
+        photo = urllib.request.urlopen(INTRA + "/intranet-static/photos/2041.jpg", timeout=5).read()
+        tmp = "/tmp/_selftest_selfie.jpg"
+        with open(tmp, "wb") as f:
+            f.write(photo)
+        exif = subprocess.run(["exiftool", tmp], capture_output=True, text=True).stdout
+        check("admin selfie EXIF leaks the ticket + flag", "4471" in exif and "flag{3x1f_s3lf13_l34ks}" in exif)
+
+        # Op2 S3: SQLi in the helpdesk
+        scoped = get(meera, "/helpdesk?" + urllib.parse.urlencode({"q": "laptop"}))
+        check("helpdesk normal search is scoped to the user", "4471" not in scoped)
+        injected = get(meera, "/helpdesk?" + urllib.parse.urlencode({"q": "%' OR '1'='1' -- "}))
+        check("helpdesk SQLi reveals ticket #4471 + flag", "4471" in injected and "flag{sql1_r34ds_4ll_t1ck3ts}" in injected)
+        check("helpdesk SQLi leaks the admin temp password", "Helpdesk-Temp-4471" in injected)
+
+        # Op2 S4: admin login
+        arjun = intranet_session()
+        admin_portal = post(arjun, "/staff-portal-login", {"username": "arjun.menon", "password": "Helpdesk-Temp-4471"})
+        check("intranet: admin temp password logs in", "flag{n1ght_sh1ft_cl0ck3d_0ut}" in admin_portal)
+        check("admin portal points to the ops server (Set 2 hook)", "ops server" in admin_portal)
+    except Exception as e:
+        check("intranet chain reachable", False, str(e))
+
+    print("\n=== Operations: board engine (stages, fragments, set final) ===")
+    OP_FLAGS = {
+        "op1": ["flag{f0und_th3_bu1ld1ng}", "flag{d34d_dr0p_r0t_47}",
+                "flag{r3d4ct10n_str1k3s_ag41n}", "flag{s1d3_d00r_w1d3_0p3n}"],
+        "op2": ["flag{1d0r_f1nds_th3_adm1n}", "flag{3x1f_s3lf13_l34ks}",
+                "flag{sql1_r34ds_4ll_t1ck3ts}", "flag{n1ght_sh1ft_cl0ck3d_0ut}"],
+    }
+
+    def op_stage_submit(op_id, n, flag):
+        req = urllib.request.Request(
+            f"{board_base}/operations/{op_id}/stage/{n}/submit",
+            data=json.dumps({"flag": flag}).encode(),
+            headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=5) as r:
+            return json.load(r)
+
+    def set_final_submit(set_id, answer):
+        req = urllib.request.Request(
+            f"{board_base}/operations/set/{set_id}/final",
+            data=json.dumps({"answer": answer}).encode(),
+            headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=5) as r:
+            return json.load(r)
+
     try:
         with urllib.request.urlopen(board_base + "/operations", timeout=5) as r:
             ops_index = r.read().decode()
-        check("operations index lists 4 operations", ops_index.count('class="card op-card"') == 4)
-        check("operations index is linked from the board header", 'href="/operations"' in board)
-        for number in range(1, 5):
-            with urllib.request.urlopen(f"{board_base}/operations/{number}", timeout=5) as r:
+        check("operations index linked from board header", 'href="/operations"' in board)
+        check("operations index lists the 4 operations", ops_index.count('class="card op-card"') == 4)
+        check("operations index marks Set 2 coming soon", "Coming soon" in ops_index)
+        check("operations index leaks no flags", "flag{" not in ops_index)
+
+        fragments = []
+        for op_id, flags in OP_FLAGS.items():
+            with urllib.request.urlopen(f"{board_base}/operations/{op_id}", timeout=5) as r:
                 page = r.read().decode()
-            check(f"operation {number} has briefing, objectives and a notes box",
-                  all(part in page for part in ("Mission briefing", 'class="objectives"', '<textarea id="notes"')))
-            check(f"operation {number} holds the story", "Heron" in page and "LANTERN" in page)
+            check(f"{op_id} page has a briefing and stages", "Mission briefing" in page and 'class="stage box"' in page)
+            check(f"{op_id} page leaks no real flags", not re.search(r"flag\{[a-z0-9_]+\}", page))
+            for n, flag in enumerate(flags, start=1):
+                hint = urllib.request.urlopen(f"{board_base}/operations/{op_id}/stage/{n}/hint/0", timeout=5)
+                check(f"{op_id} stage {n} serves a hint", b"html" in hint.read())
+                res = op_stage_submit(op_id, n, flag)
+                check(f"{op_id} stage {n} accepts its flag", res.get("correct") is True)
+                if res.get("fragment"):
+                    fragments.append(res["fragment"])
+            check(f"{op_id} stage 1 rejects a wrong flag", op_stage_submit(op_id, 1, "flag{nope}")["correct"] is False)
+
+        check("Set 1 revealed four ordered fragments", fragments == ["[1/4] THE", "[2/4] NEST", "[3/4] IS", "[4/4] OPEN"])
+
+        coming = op_stage_submit("op3", 1, "anything")
+        check("coming-soon stage is locked", coming.get("correct") is False and coming.get("locked") is True)
+
+        good = set_final_submit("set1", "the nest is open")
+        check("Set 1 final accepts the assembled fragments", good.get("correct") is True)
+        check("Set 1 final returns the set flag", good.get("flag") == "flag{th3_n3st_1s_0p3n}")
+        check("Set 1 final shows the ending screen", good.get("ending_title") == "INFILTRATION COMPLETE")
+        bad = set_final_submit("set1", "wrong words")
+        check("Set 1 final rejects a wrong assembly", bad.get("correct") is False)
+
         try:
-            urllib.request.urlopen(board_base + "/operations/99", timeout=5)
+            urllib.request.urlopen(board_base + "/operations/nope", timeout=5)
             missing_ok = False
         except urllib.error.HTTPError as e:
             missing_ok = e.code == 404
         check("unknown operation gives 404", missing_ok)
-        with urllib.request.urlopen(board_base + "/static/operations.js", timeout=5) as r:
-            check("operations notes script is served", b"op-notes-" in r.read())
+        with urllib.request.urlopen(board_base + "/static/progress.js", timeout=5) as r:
+            check("progress module is served", b"window.Progress" in r.read())
     except Exception as e:
-        check("operations section reachable", False, str(e))
+        check("operations engine reachable", False, str(e))
 
     print("\n=== Summary ===")
     failed = [name for name, ok, _ in results if not ok]

@@ -14,6 +14,8 @@
 #   value: points awarded for a correct flag
 #   flag: exact string participants submit (type: static, case-sensitive)
 #   hints: ordered list, each with its own unlock cost in points
+#   prepares_for: optional operation name; shown on the board as a small badge
+#                 and links the challenge to the matching Operation.
 
 challenges:
 
@@ -434,6 +436,7 @@ challenges:
   - title: "The Agent's Cipher"
     category: "Cryptography"
     value: 75
+    prepares_for: "Opening Move"
     flag: "flag{tw0_l4y3rs_0f_d1sgu1s3}"
     description: |
       A message was intercepted on TinkerCorp's internal network. Whoever
@@ -466,6 +469,7 @@ challenges:
   - title: "Redacted"
     category: "Web Exploitation"
     value: 75
+    prepares_for: "Opening Move"
     flag: "flag{bl4ck_b4rs_c0v3r_n0th1ng}"
     description: |
       A TinkerCorp dossier was leaked before it went to the shredder.
@@ -495,6 +499,7 @@ challenges:
   - title: "The Logbook"
     category: "Forensics"
     value: 100
+    prepares_for: "Second Visitor"
     flag: "flag{3am_l0g1ns_4r3_n3v3r_g00d}"
     description: |
       Someone broke into TinkerCorp's staff portal in the middle of the
@@ -535,6 +540,7 @@ challenges:
   - title: "Crack the Hash"
     category: "Cryptography"
     value: 100
+    prepares_for: "Second Visitor"
     flag: "flag{stapl3rsaurus}"
     description: |
       A piece of TinkerCorp's password vault has leaked. The passwords
@@ -571,6 +577,7 @@ challenges:
   - title: "Loose Lips"
     category: "Forensics"
     value: 100
+    prepares_for: "Second Visitor"
     flag: "flag{g1t_n3v3r_f0rg3ts}"
     description: |
       A TinkerCorp developer once put the door controller's secrets into
@@ -603,6 +610,7 @@ challenges:
   - title: "Locked Briefcase"
     category: "Forensics"
     value: 75
+    prepares_for: "Final Entry"
     flag: "flag{d00r_numb3r_1s_n0t_4_p4ssw0rd}"
     description: |
       Dorian Vell, TinkerCorp's Head of Facilities, keeps a password

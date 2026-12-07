@@ -10,6 +10,11 @@ Steganography, Cryptography, and Forensics. Fully offline at runtime, Dockerized
 | Steganography | 4 | 1 marked stretch |
 | Prerequisites | 6 | Beginner skill-builders: 2 Cryptography, 1 Web, 3 Forensics. No story. |
 
+Plus a story campaign, **Operations** (`/operations`): longer missions that
+chain these skills inside a fictional company. Set 1 (two operations) is live;
+Set 2 is shown as "coming soon". Story lives only in
+`ctfd-import/operations.yml`; the challenges stay story-free.
+
 Full challenge list, descriptions, point values, flags, and tiered hints are
 in `ctfd-import/challenges.yml`. Organizer solve-steps are in `ANSWERS.md`.
 
@@ -23,10 +28,14 @@ is saved in each participant's browser; there is no leaderboard. Open port
 `docker compose restart board`.
 
 **Operations** (`http://<ip>:8000/operations`) is a separate section that
-holds the story: a mission briefing, an objectives checklist and a notes box
-per operation. The 23 challenges carry no story. Edit
-`ctfd-import/operations.yml` to change the briefings. Notes and ticks stay
-in each participant's own browser.
+holds the story. Each operation is a classified dossier: a handler briefing,
+a target, links to the skills it uses, and ordered stages. Each stage has
+three free hints and its own flag box; some reveal a numbered story fragment
+when solved. The fragments in a set combine in a final box to unlock that
+set's flag and a full-screen ending. The 23 challenges themselves carry no
+story. Edit `ctfd-import/operations.yml` to change any of it. Progress, notes
+and fragments are kept in each participant's own browser (all through
+`board/static/progress.js`, so a server-backed login can replace it later).
 
 ## Quick start (one command)
 
@@ -53,7 +62,8 @@ Other commands:
 
 1. Get the host laptop and all participant devices on the same network
    (existing lab router/switch, or turn the host laptop into a WiFi hotspot).
-2. Open the firewall for ports `5000, 2121, 9200, 7331, 2100, 4444, 8080`:
+2. Open the firewall for ports `5000, 2121, 9200, 7331, 2100, 4444, 8080,
+   10021, 10080` (the last two are the Operations Set 1 targets):
    - Linux (ufw): `sudo ufw allow 5000/tcp 2121/tcp 9200/tcp 7331/tcp 2100/tcp 4444/tcp 8080/tcp`
    - Windows: Defender Firewall -> Advanced Settings -> Inbound Rules -> New
      Rule -> Port -> enter the port list -> Allow
@@ -117,6 +127,7 @@ event/
 ├── webapp/                   # Round 2 Flask app (9 routes + /dossier) + downloads
 ├── stego/                    # Round 3 file generator + organizer decode tools
 ├── spy/                      # prerequisite file generator (needs git)
+├── corp/                     # Operations Set 1 targets + file generator (Pillow)
 ├── ctfd-import/challenges.yml # participant-facing text: descriptions + hints
 ├── ANSWERS.md                 # organizer-only: solve steps + flags
 └── README.md                  # this file

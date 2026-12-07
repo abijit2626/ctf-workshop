@@ -20,3 +20,14 @@ services:
     build: ./webapp
     ports:
       - "5000:5000"
+
+  # Operations Set 1 targets (story campaign). See ctfd-import/operations.yml.
+  corp-fileshare:
+    build: ./corp/fileshare
+    ports:
+      - "10021:10021"
+
+  corp-intranet:
+    build: ./corp/intranet
+    ports:
+      - "10080:10080"
