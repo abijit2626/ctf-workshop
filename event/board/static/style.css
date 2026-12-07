@@ -57,4 +57,5 @@ textarea { width:100%; padding:10px 12px; border-radius:8px; border:1px solid va
 .ending { position:fixed; inset:0; background:rgba(8,12,20,0.96); display:flex; align-items:center; justify-content:center; padding:24px; z-index:50; }
 .ending[hidden] { display:none; }
 .ending-inner { max-width:640px; text-align:center; }
+#ending-body { white-space:pre-line; }
 .ending-inner h1 { font-size:34px; letter-spacing:3px; color:var(--good); }

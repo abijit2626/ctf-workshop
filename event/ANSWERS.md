@@ -201,7 +201,7 @@ open it.
 
 ---
 
-## Operations - Set 1: Infiltration (story campaign)
+## Operations (story campaign, single-player)
 
 Operations are at `http://<ip>:8000/operations`. They chain prerequisite
 skills into one story inside TinkerCorp (agency Blackbox, handler Mira,
@@ -249,13 +249,65 @@ Enter the four fragments in order - `THE NEST IS OPEN` - in the "Final
 transmission" box on the Operations page. Set flag `flag{th3_n3st_1s_0p3n}`,
 then the "INFILTRATION COMPLETE" ending.
 
-Set 2 (Nightingale) is shown as "Coming soon": briefings and stage titles
-only, no targets or flags yet (it needs the per-player server from the
-account system).
+## Operations - Set 2: Nightingale
+
+Set 2 starts inside the IT admin's intranet account from Op 2. Two more
+shared targets:
+- ops server, `ssh nightjar@<ip> -p 10022` (read-only, shared by everyone)
+- Nightingale portal, `http://<ip>:10090`
+
+Set 2 files come from `corp/set2.py` (run by `corp/generate_corp.py`). The
+ops server's git history and briefcase zip are built inside its image.
+
+### Op 3 "Second Visitor"
+1. **Tracks in the log** - `flag{n1ghtj4r_l3ft_tr4cks}`  (fragment [5/9] THIS)
+   Log in to the intranet as `arjun.menon` / `Helpdesk-Temp-4471`. "IT admin
+   tools" links `/admin/files/ops_gateway.log` (admin only). Count 401s per IP:
+   `grep '" 401 ' ops_gateway.log | awk '{print $1}' | sort | uniq -c | sort -rn`.
+   `198.51.100.66` (11 failures at 03:41, then a 302) broke into `nightjar`.
+   Its session tag is the flag. Every other 302 has a decoy tag.
+2. **A weak key** - `flag{biryani99}`  (fragment [6/9] WAS)
+   `/admin/files/ops_vault_export.txt` has unsalted MD5 hashes and says the
+   service account's password is from the approved list on the file share.
+   `RETR ops_password_policy.txt` on port 10021, MD5 every line, match
+   `nightjar`'s hash: `biryani99`.
+3. **Onto the ops server** - `flag{g1t_h1st0ry_k33ps_s3cr3ts}`  (fragment [7/9] YOUR)
+   `ssh nightjar@<ip> -p 10022`, password `biryani99`. `ls -la` shows
+   `.bash_history` (the intruder's trail). `cd nightingale-deploy && git log -p`:
+   the deleted `secrets.env` holds `DEPLOY_TOKEN` (the flag) and the portal
+   login `nightjar` / `Quiet-Wings-2026` on port 10090.
+
+### Op 4 "Final Entry"
+1. **The portal slip** - `flag{t00lt1p_t0ld_th3_s3cr3t}`
+   Log in at `http://<ip>:10090`. The bars are real block characters, but
+   RedactPro kept each original in the `title` tooltip. Hover the long bar in
+   section 3 (or Ctrl+U, search `title=`): briefcase at
+   `/srv/nightingale/briefcase.zip`, notes in `/srv/nightingale/keys/`, flag.
+2. **Wrong permissions** - `flag{w0rld_r34d4bl3_00ps}`  (fragment [8/9] ENTRY)
+   `ls -la /srv/nightingale/keys`: every note is `-rw-------` except
+   `gopal.raman.key` (`-rw-r--r--`). `cat` it: flag + the recipe (project name
+   lowercase + the asset number's digits from the login banner).
+3. **The briefcase** - `flag{n0_g4dg3t_ju5t_y0u}`  (fragment [9/9] TEST)
+   Banner/`/etc/motd` says asset `OPS-0419`, so the password is
+   `nightingale0419`. The server is read-only, so print it:
+   `unzip -p -P nightingale0419 /srv/nightingale/briefcase.zip` (or `scp -P
+   10022` the zip out). The memo's last line is the flag.
+
+### Set 2 final
+`THIS WAS YOUR ENTRY TEST` in Set 2's "Final transmission" box. Set flag
+`flag{th1s_w4s_y0ur_3ntry_t3st}`, then the "MISSION COMPLETE" ending with the
+twist: Blackbox was TinkerHub all along, and Nightingale was how we found you.
+
+### If the ops server misbehaves
+It holds no state, so `docker compose restart corp-ops` resets it instantly.
+Players cannot change files or the shared password. They can create files in
+`/tmp` but cannot list it.
 
 ---
 
 ## Full verification in one command
 
 `./event.sh test` (or `./event.sh up`, which runs this automatically) checks
-all challenges and Operations Set 1 end-to-end and refuses to print "ready" if anything's broken.
+all challenges and both Operations sets end-to-end (including real SSH logins
+to the ops server, if an `ssh` client is installed) and refuses to print
+"ready" if anything's broken.

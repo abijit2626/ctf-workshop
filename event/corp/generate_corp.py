@@ -1,9 +1,11 @@
 """
-TinkerHub CTF - Operations Set 1 file generator.
+TinkerHub CTF - Operations file generator (Set 1 and Set 2).
 
-Builds every file served by the two Set 1 targets, deterministically:
+Builds every file served by the Operations targets, deterministically:
   fileshare/files/*          -> the corp-fileshare (nc) drops
   intranet/static/photos/*   -> employee profile photos (one carries EXIF)
+  intranet/admin_files/*     -> admin-only downloads (Set 2, Op 3)
+  ops/rootfs/, ops/build/    -> the read-only ops server image (Set 2)
 
 Organizer-only. Needs Pillow (same build-time dep as the stego round). Nothing
 is needed at event runtime; these are static files. Rerunning gives identical
@@ -32,6 +34,7 @@ ARJUN_TEMP_PW = "Helpdesk-Temp-4471"
 
 
 def write(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8", newline="\n") as f:
         f.write(text if text.endswith("\n") else text + "\n")
     print(f"wrote {os.path.relpath(path, BASE)}")
@@ -268,6 +271,12 @@ def make_photos():
     print("wrote intranet/static/photos/2041.jpg (with EXIF)")
 
 
+import sys  # noqa: E402
+
+sys.dont_write_bytecode = True  # keep corp/ free of __pycache__
+from set2 import make_set2  # noqa: E402  (Set 2 lives in its own module)
+
+
 if __name__ == "__main__":
     for d in (FILES, PHOTOS):
         os.makedirs(d, exist_ok=True)
@@ -276,3 +285,4 @@ if __name__ == "__main__":
     make_dossier()
     make_noise()
     make_photos()
+    make_set2(write)

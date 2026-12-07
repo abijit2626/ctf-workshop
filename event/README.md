@@ -11,8 +11,8 @@ Steganography, Cryptography, and Forensics. Fully offline at runtime, Dockerized
 | Prerequisites | 6 | Beginner skill-builders: 2 Cryptography, 1 Web, 3 Forensics. No story. |
 
 Plus a story campaign, **Operations** (`/operations`): longer missions that
-chain these skills inside a fictional company. Set 1 (two operations) is live;
-Set 2 is shown as "coming soon". Story lives only in
+chain these skills inside a fictional company. Both sets (four operations) are
+live, and operations are single-player. Story lives only in
 `ctfd-import/operations.yml`; the challenges stay story-free.
 
 Full challenge list, descriptions, point values, flags, and tiered hints are
@@ -36,6 +36,14 @@ set's flag and a full-screen ending. The 23 challenges themselves carry no
 story. Edit `ctfd-import/operations.yml` to change any of it. Progress, notes
 and fragments are kept in each participant's own browser (all through
 `board/static/progress.js`, so a server-backed login can replace it later).
+Operations are single-player: everyone plays alone against the same shared
+targets, which players can only read, not change.
+
+Set 2's ops server is one SSH box (port 10022) shared by every player. It runs
+read-only (`read_only: true` in `docker-compose.yml`), with SSH forwarding off
+and small memory/process limits. Players all log in as the same account and
+can only look, so nobody can spoil it for anyone else. A separate server per
+player can replace it later without changing the story.
 
 ## Quick start (one command)
 
@@ -63,8 +71,8 @@ Other commands:
 1. Get the host laptop and all participant devices on the same network
    (existing lab router/switch, or turn the host laptop into a WiFi hotspot).
 2. Open the firewall for ports `5000, 2121, 9200, 7331, 2100, 4444, 8080,
-   10021, 10080` (the last two are the Operations Set 1 targets):
-   - Linux (ufw): `sudo ufw allow 5000/tcp 2121/tcp 9200/tcp 7331/tcp 2100/tcp 4444/tcp 8080/tcp`
+   10021, 10080, 10022, 10090` (the last four are the Operations targets):
+   - Linux (ufw): `sudo ufw allow 5000/tcp 2121/tcp 9200/tcp 7331/tcp 2100/tcp 4444/tcp 8080/tcp 10021/tcp 10080/tcp 10022/tcp 10090/tcp`
    - Windows: Defender Firewall -> Advanced Settings -> Inbound Rules -> New
      Rule -> Port -> enter the port list -> Allow
    - macOS: System Settings -> Network -> Firewall -> Options -> allow
@@ -127,7 +135,7 @@ event/
 ├── webapp/                   # Round 2 Flask app (9 routes + /dossier) + downloads
 ├── stego/                    # Round 3 file generator + organizer decode tools
 ├── spy/                      # prerequisite file generator (needs git)
-├── corp/                     # Operations Set 1 targets + file generator (Pillow)
+├── corp/                     # Operations targets (Set 1 + Set 2) + generator (Pillow)
 ├── ctfd-import/challenges.yml # participant-facing text: descriptions + hints
 ├── ANSWERS.md                 # organizer-only: solve steps + flags
 └── README.md                  # this file

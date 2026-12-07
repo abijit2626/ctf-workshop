@@ -23,6 +23,8 @@ from flask import (Flask, abort, g, redirect, render_template, request,
 
 LOGIN_PATH = "/staff-portal-login"
 PHOTOS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "photos")
+ADMIN_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "admin_files")
+ADMIN_DOWNLOADS = ("ops_gateway.log", "ops_vault_export.txt")
 
 FLAG_IDOR = "flag{1d0r_f1nds_th3_adm1n}"            # Op2 S1 (in Arjun's record)
 FLAG_SQLI = "flag{sql1_r34ds_4ll_t1ck3ts}"         # Op2 S3 (in ticket #4471)
@@ -178,6 +180,19 @@ def helpdesk():
         except sqlite3.Error as e:
             error = f"Query error: {e}"
     return render_template("helpdesk.html", user=user, q=q, rows=rows, error=error)
+
+
+@app.route("/admin/files/<name>")
+def admin_files(name):
+    # Set 2 (Op 3) starts here: only the IT admin can download these.
+    user = current_user()
+    if not user:
+        return redirect(url_for("login"))
+    if ACCOUNTS[user]["role"] != "admin":
+        abort(403)
+    if name not in ADMIN_DOWNLOADS:
+        abort(404)
+    return send_from_directory(ADMIN_DIR, name, mimetype="text/plain", as_attachment=True)
 
 
 @app.route("/intranet-static/photos/<path:name>")

@@ -11,7 +11,7 @@
 # Structure:
 #   Set 1 "Infiltration" = Op 1 + Op 2. Fragments [1/4]..[4/4] -> Set 1 flag.
 #   Set 2 "Nightingale"  = Op 3 + Op 4. Fragments [5/9]..[9/9] -> Set 2 flag.
-#                          (DESIGN ONLY for now - status: coming_soon.)
+#                          Starts inside the IT admin account won in Op 2.
 #
 # The board checks every flag server-side and reveals a stage's fragment only
 # when its flag is correct, so fragment order is never guessed. Progress is
@@ -41,8 +41,8 @@ sets:
       ending_body: >
         You are inside TinkerCorp with admin access and nobody noticed. Mira
         says: "Good. Now the part they don't put in the brochure. There's an
-        'ops server' they keep off the network, and a project with a bird's
-        name. Rest up, agent. Set 2 is where it gets interesting."
+        'ops server' in that admin account's tools, and a project with a
+        bird's name. Rest up, agent. Set 2 is where it gets interesting."
     operations:
 
       - id: "op1"
@@ -269,52 +269,219 @@ sets:
 
   - id: "set2"
     name: "Nightingale"
-    status: "coming_soon"
+    status: "live"
     tagline: "Reach the ops server, open the briefcase, learn what Nightingale is."
-    note: >
-      Set 2 needs a per-player server that each agent logs into over SSH. That
-      arrives with the account system. Briefings and stage titles are shown now
-      so you know what's coming; targets and flags open later.
+    final:
+      prompt: >
+        Enter the five recovered fragments in order, as one line
+        (for example: WORD WORD WORD WORD WORD).
+      answer: "THIS WAS YOUR ENTRY TEST"
+      flag: "flag{th1s_w4s_y0ur_3ntry_t3st}"
+      ending_title: "MISSION COMPLETE"
+      ending_body: |
+        One last message from Mira:
+
+        "Blackbox was TinkerHub all along. TinkerCorp, the insider, the intranet, the ops server, even the biryani: we built every piece of it.
+
+        Nightingale was never a product. It was how we found you.
+
+        Welcome to TinkerHub."
     operations:
 
       - id: "op3"
         name: "Second Visitor"
         codename: "SECOND VISITOR"
-        status: "coming_soon"
+        est_minutes: 60
         briefing: >
-          Someone else has been inside TinkerCorp before us, and they were not
-          as tidy as you. We'll comb the logs for their tracks, crack what they
-          left behind, and follow them onto the ops server. Fragments [5/9] to
-          [7/9] are waiting out there.
+          Mira here. Someone else has been inside TinkerCorp before us, and
+          they were not as tidy as you. IT security noticed "something odd
+          overnight" on the ops gateway and nobody has looked yet. Comb the
+          logs for their tracks, crack what they left behind, and follow
+          them onto the ops server. Fragments [5/9] to [7/9] are out there.
+        target: >
+          You start in the IT admin's intranet account from Night Shift
+          (`arjun.menon`, temporary password from ticket #4471). You will
+          also need the corporate file share from Opening Move, and the ops
+          server: SSH on port 10022. Target: `<SERVER_IP>`
         skills:
           - "The Logbook"
           - "Crack the Hash"
           - "Loose Lips"
         stages:
           - title: "Tracks in the log"
-            description: "Find the intruder's session in the ops server access log. (Opens with Set 2.)"
+            description: >
+              The IT admin's profile page on the intranet has a section of
+              admin tools. Download the ops gateway access log and find the
+              intruder's login. Every successful login is stamped with a
+              flag-shaped session tag, but only the intruder's is the flag.
+              Note which account they broke into.
+            hints:
+              - cost: 0
+                content: >
+                  Log in to the intranet as the IT admin (`arjun.menon` and the
+                  temporary password from ticket #4471). Under "IT admin tools",
+                  download the ops gateway access log. Same idea as "The
+                  Logbook": who failed many times, at an odd hour, from outside?
+              - cost: 0
+                content: >
+                  `grep '" 401 ' ops_gateway.log | awk '{print $1}' | sort |
+                  uniq -c | sort -rn` counts failed logins per address. Office
+                  addresses start with `10.`
+              - cost: 0
+                content: >
+                  The top address is `198.51.100.66`. Run `grep 198.51.100.66
+                  ops_gateway.log` and read the `session=` tag on its `302`
+                  login line. The name after the address is the account they
+                  took: you need it next.
+            flag: "flag{n1ghtj4r_l3ft_tr4cks}"
+            fragment: "[5/9] THIS"
+
           - title: "A weak key"
-            description: "Crack a weak password hash they left behind. (Opens with Set 2.)"
+            description: >
+              The intruder broke into the deploy bot's account. The admin tools
+              also export the gateway's accounts, with passwords stored as
+              unsalted MD5 hashes. The export says where the bot's password
+              comes from. Crack the bot's hash and submit its password as
+              `flag{<password>}`.
+            hints:
+              - cost: 0
+                content: >
+                  Download the "Ops gateway account export" from the admin
+                  tools and read its note: the service account's password is
+                  always taken from an approved list kept on the corporate file
+                  share (the `nc` service from Opening Move).
+              - cost: 0
+                content: >
+                  On the file share, `RETR ops_password_policy.txt` and save the
+                  list. Then do what you did in "Crack the Hash": make the MD5
+                  of every word and compare it with the `nightjar` hash. The
+                  `hash_starter.py` script from that challenge works here too.
+              - cost: 0
+                content: >
+                  In a terminal: `while read w; do echo "$(printf %s "$w" |
+                  md5sum | cut -d' ' -f1) $w"; done < ops_password_policy.txt |
+                  grep <nightjar's hash>`. The word printed is the password.
+                  Submit `flag{` + password + `}`.
+            flag: "flag{biryani99}"
+            fragment: "[6/9] WAS"
+
           - title: "Onto the ops server"
-            description: "Use what you found to log in, then dig through hidden files and git history. (Opens with Set 2.)"
+            description: >
+              Use the bot's username and password to SSH into the ops server.
+              It is read-only: you can look at anything you are allowed to,
+              but you cannot change it. The intruder left a trail in this
+              account's hidden files. Follow it into the deploy scripts' git
+              history: something was "deleted" that is not really gone.
+            hints:
+              - cost: 0
+                content: >
+                  `ssh nightjar@<SERVER_IP> -p 10022` and type the password from
+                  the last stage (nothing shows while you type). Then `ls -la`
+                  shows hidden files too: their names start with a dot.
+              - cost: 0
+                content: >
+                  `cat .bash_history` shows what the intruder typed. They went
+                  into `nightingale-deploy` and read its git history. Same idea
+                  as "Loose Lips".
+              - cost: 0
+                content: >
+                  `cd nightingale-deploy`, then `git log -p` (space for the next
+                  page, `q` to quit). The deleted `secrets.env` holds
+                  `DEPLOY_TOKEN` (the flag) and the Nightingale portal login.
+                  Write the login down for Final Entry.
+            flag: "flag{g1t_h1st0ry_k33ps_s3cr3ts}"
+            fragment: "[7/9] YOUR"
 
       - id: "op4"
         name: "Final Entry"
         codename: "FINAL ENTRY"
-        status: "coming_soon"
+        est_minutes: 45
         briefing: >
-          The last door. A web step on the Nightingale portal, a careless file
-          permission on the ops server, and a locked briefcase holding the
-          Nightingale memo itself. Fragments [8/9] and [9/9] finish the set -
-          and the memo answers the only question that matters: what is
-          Nightingale?
+          The last door. The intruder got as far as the briefcase and gave up.
+          You will not. Get into the Nightingale portal, find where the
+          briefcase is kept, read the one keyholder note you should not be
+          able to read, and open the briefcase. Fragments [8/9] and [9/9]
+          finish the set, and the memo answers the only question that
+          matters: what is Nightingale?
+        target: >
+          The ops server (SSH, port 10022) and the Nightingale portal (a
+          website on port 10090), using what you found in Second Visitor.
+          Target: `<SERVER_IP>`
         skills:
-          - "Locked Briefcase"
           - "Redacted"
+          - "Locked Briefcase"
         stages:
           - title: "The portal slip"
-            description: "A web misstep on the Nightingale portal. (Opens with Set 2.)"
+            description: >
+              The deleted settings named the Nightingale portal and its login.
+              Sign in and read the programme status. It is heavily redacted,
+              but the redaction tool kept something it should not have.
+            hints:
+              - cost: 0
+                content: >
+                  The portal is at `http://<SERVER_IP>:10090`. Sign in with
+                  `PORTAL_USER` and `PORTAL_PASS` from the deleted
+                  `secrets.env`.
+              - cost: 0
+                content: >
+                  Unlike "Redacted", selecting the bars will not help: these
+                  really are block characters. Read the small print at the
+                  bottom: the tool keeps redacted text for "undo". Hover your
+                  mouse over a bar, or view the page source (Ctrl+U).
+              - cost: 0
+                content: >
+                  In section 3, hover the long bar, or search the source for
+                  `title=`. That tooltip says where the briefcase is kept and
+                  ends with the audit ref: the flag.
+            flag: "flag{t00lt1p_t0ld_th3_s3cr3t}"
+
           - title: "Wrong permissions"
-            description: "A basic Linux permission mistake on the ops server. (Opens with Set 2.)"
+            description: >
+              Back on the ops server, find the briefcase and the keyholders'
+              notes. Each note should be readable only by its owner. One
+              keyholder got that wrong.
+            hints:
+              - cost: 0
+                content: >
+                  `ls -la /srv/nightingale/keys`. The letters at the start of
+                  each line (like `-rw-------`) say who may read the file: the
+                  owner, then the group, then everyone else.
+              - cost: 0
+                content: >
+                  `-rw-------` means only the owner (root) can read it. Look for
+                  a file with an `r` in the last three letters, like
+                  `-rw-r--r--`: everyone can read that one, including you.
+              - cost: 0
+                content: >
+                  `cat /srv/nightingale/keys/gopal.raman.key`. The audit stamp
+                  is the flag, and the note explains how the briefcase password
+                  is built.
+            flag: "flag{w0rld_r34d4bl3_00ps}"
+            fragment: "[8/9] ENTRY"
+
           - title: "The briefcase"
-            description: "Open the password-protected briefcase and read the Nightingale memo. (Opens with Set 2.)"
+            description: >
+              Build the briefcase password from Gopal's recipe. Every
+              ingredient is on the ops server. Then open the briefcase and
+              read the Nightingale memo.
+            hints:
+              - cost: 0
+                content: >
+                  Same as "Locked Briefcase": do not guess, follow the recipe.
+                  The asset number is on the banner printed when you log in.
+                  See it again with `cat /etc/motd`.
+              - cost: 0
+                content: >
+                  The server is read-only, so `unzip` cannot save files there.
+                  Print the memo on screen instead: `unzip -p
+                  /srv/nightingale/briefcase.zip` asks for the password. Or copy
+                  the zip to your own computer with `scp -P 10022
+                  nightjar@<SERVER_IP>:/srv/nightingale/briefcase.zip .`
+              - cost: 0
+                content: >
+                  Project name plus the asset number's digits:
+                  `nightingale0419`. Run `unzip -p -P nightingale0419
+                  /srv/nightingale/briefcase.zip`. The memo's last line is the
+                  flag.
+            flag: "flag{n0_g4dg3t_ju5t_y0u}"
+            fragment: "[9/9] TEST"

@@ -152,6 +152,8 @@ def main():
         check(f"recon port {port} reachable", wait_for_port(port))
     check("corp file share (10021) reachable", wait_for_port(10021))
     check("corp intranet (10080) reachable", wait_for_port(10080))
+    check("corp ops server (10022) reachable", wait_for_port(10022))
+    check("corp Nightingale portal (10090) reachable", wait_for_port(10090))
 
     print("\n=== Network Recon ===")
     banner = raw_tcp_exchange(7331, [])
@@ -513,12 +515,126 @@ def main():
     except Exception as e:
         check("intranet chain reachable", False, str(e))
 
+
+    print("\n=== Operations Set 2: admin tools, file share, ops server, portal ===")
+    # Op3 S1 + S2 begin inside the IT admin's intranet account (from Op 2).
+    try:
+        anon = intranet_session()
+        anon_page = get(anon, "/admin/files/ops_gateway.log")
+        check("admin downloads need a login", "Staff login" in anon_page or "password" in anon_page.lower())
+        try:
+            get(divya, "/admin/files/ops_gateway.log")
+            blocked = False
+        except urllib.error.HTTPError as e:
+            blocked = e.code == 403
+        check("admin downloads are refused to a normal employee", blocked)
+        check("admin portal lists the admin tools and the ops server port",
+              "/admin/files/ops_gateway.log" in admin_portal and "10022" in admin_portal)
+        gw_log = get(arjun, "/admin/files/ops_gateway.log")
+        fails = {}
+        for line in gw_log.splitlines():
+            if '"POST /login HTTP/1.1" 401 ' in line:
+                fails[line.split()[0]] = fails.get(line.split()[0], 0) + 1
+        top_ip = max(fails, key=fails.get)
+        check("gateway log: counting 401s points at an outside address", top_ip == "198.51.100.66" and not top_ip.startswith("10."))
+        win = [l for l in gw_log.splitlines() if l.startswith(top_ip + " ") and '"POST /login HTTP/1.1" 302 ' in l]
+        check("gateway log: intruder's login tag is the Op3 S1 flag",
+              len(win) == 1 and win[0].endswith("session=flag{n1ghtj4r_l3ft_tr4cks}") and " nightjar " in win[0])
+        check("gateway log has decoy session tags too", gw_log.count("session=flag{") > 20)
+
+        vault = get(arjun, "/admin/files/ops_vault_export.txt")
+        target_hash = re.search(r"^nightjar:([0-9a-f]{32})$", vault, re.M).group(1)
+        policy = raw_tcp_exchange(FS, ["USER anonymous\r\n", "PASS x\r\n", "RETR ops_password_policy.txt\r\n", "QUIT\r\n"])
+        words = [w.strip() for w in policy.splitlines() if w.strip()]
+        cracked = [w for w in words if hashlib.md5(w.encode()).hexdigest() == target_hash]
+        check("vault export points at the approved list on the file share", "ops_password_policy.txt" in vault)
+        check("nightjar's MD5 cracks from the approved list", cracked == ["biryani99"], str(cracked))
+        check("only nightjar's hash is in the list", sum(1 for h in re.findall(r":([0-9a-f]{32})$", vault, re.M)
+              if any(hashlib.md5(w.encode()).hexdigest() == h for w in words)) == 1)
+    except Exception as e:
+        check("Set 2 admin tools reachable", False, str(e))
+
+    # Op3 S3, Op4 S2, Op4 S3: the shared, read-only ops server, over real SSH.
+    ssh_bin = shutil.which("ssh")
+    if not ssh_bin:
+        print("  [SKIP] no ssh client on this machine: ops server checks skipped "
+              "(install openssh-client and re-run to cover them)")
+    else:
+        askpass = os.path.join(tempfile.mkdtemp(), "askpass.sh")
+        with open(askpass, "w") as f:
+            f.write('#!/bin/sh\necho "$CTF_SSH_PW"\n')
+        os.chmod(askpass, 0o700)
+
+        def ops_run(command, password="biryani99", extra=()):
+            env = dict(os.environ, CTF_SSH_PW=password, SSH_ASKPASS=askpass,
+                       SSH_ASKPASS_REQUIRE="force", DISPLAY=os.environ.get("DISPLAY", ":0"))
+            cmd = [ssh_bin, "-p", "10022", "-o", "StrictHostKeyChecking=no",
+                   "-o", "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR",
+                   "-o", "PubkeyAuthentication=no", "-o", "NumberOfPasswordPrompts=1",
+                   *extra, f"nightjar@{HOST}"]
+            if command is not None:
+                cmd.append(command)
+            r = subprocess.run(cmd, env=env, stdin=subprocess.DEVNULL, capture_output=True,
+                               text=True, timeout=30, start_new_session=True)
+            return r.returncode, r.stdout + r.stderr
+
+        try:
+            code, out = ops_run("whoami", password="not-the-password")
+            check("ops server rejects a wrong password", code != 0 and "Permission denied" in out)
+            code, out = ops_run("whoami; cat .bash_history")
+            check("ops server: nightjar / biryani99 logs in", code == 0 and out.startswith("nightjar"))
+            check("ops server: intruder's history leads to the git repo", "nightingale-deploy" in out and "git log" in out)
+            code, out = ops_run("cd nightingale-deploy && ls && git log -p")
+            check("ops server: secrets.env is gone from the repo", "secrets.env" not in out.split("commit")[0])
+            check("ops server: git history keeps the Op3 S3 flag", "DEPLOY_TOKEN=flag{g1t_h1st0ry_k33ps_s3cr3ts}" in out)
+            check("ops server: git history keeps the portal login", "PORTAL_PASS=Quiet-Wings-2026" in out and ":10090" in out)
+            code, out = ops_run("cat /srv/nightingale/keys/director.key; ls -la /srv/nightingale/keys")
+            check("ops server: other keyholder notes are private", "Permission denied" in out and "-rw-------" in out)
+            check("ops server: exactly one note is world-readable", out.count("-rw-r--r--") == 1 and "gopal.raman.key" in out)
+            code, out = ops_run("cat /srv/nightingale/keys/gopal.raman.key; cat /etc/motd")
+            check("ops server: the readable note holds the Op4 S2 flag", "flag{w0rld_r34d4bl3_00ps}" in out)
+            check("ops server: the recipe's ingredients are on the server", "asset number" in out and "OPS-0419" in out)
+            code, out = ops_run("unzip -p -P nightingale0419 /srv/nightingale/briefcase.zip")
+            check("ops server: briefcase opens with the recipe password", "flag{n0_g4dg3t_ju5t_y0u}" in out and "Nightingale" in out)
+            code, out = ops_run("unzip -p -P nightingale /srv/nightingale/briefcase.zip")
+            check("ops server: briefcase rejects a wrong password", "flag{n0_g4dg3t" not in out)
+            code, out = ops_run("ls /build; touch ~/x; touch /srv/nightingale/x; ls /tmp")
+            check("ops server: no plain memo left in the image", "No such file" in out)
+            check("ops server: files are read-only for players", out.count("Read-only file system") == 2)
+            check("ops server: /tmp cannot be listed (no shared notes)", "cannot open directory '/tmp'" in out)
+            code, out = ops_run(None, extra=("-W", "localhost:10090"))
+            check("ops server: SSH forwarding is disabled", code != 0)
+        except Exception as e:
+            check("ops server reachable over SSH", False, str(e))
+
+    # Op4 S1: the Nightingale portal.
+    PORTAL = "http://localhost:10090"
+    try:
+        jar = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+        first = jar.open(PORTAL + "/status", timeout=5).read().decode()
+        check("portal status page needs a login", "Sign in" in first)
+        bad_login = jar.open(PORTAL + "/login", urllib.parse.urlencode(
+            {"username": "nightjar", "password": "wrong"}).encode(), timeout=5).read().decode()
+        check("portal rejects a wrong password", "Access denied" in bad_login)
+        page = jar.open(PORTAL + "/login", urllib.parse.urlencode(
+            {"username": "nightjar", "password": "Quiet-Wings-2026"}).encode(), timeout=5).read().decode()
+        check("portal: deploy login from git history works", "Programme status" in page)
+        leak = re.search(r'title="([^"]*flag\{[^"]*)"', page)
+        check("portal: redaction tooltip leaks the briefcase path + Op4 S1 flag",
+              bool(leak) and "/srv/nightingale" in leak.group(1) and "flag{t00lt1p_t0ld_th3_s3cr3t}" in leak.group(1))
+        visible = re.sub(r"<[^>]+>", " ", page)
+        check("portal: the flag is not in the visible text", "flag{" not in visible)
+    except Exception as e:
+        check("portal reachable", False, str(e))
+
     print("\n=== Operations: board engine (stages, fragments, set final) ===")
     OP_FLAGS = {
         "op1": ["flag{f0und_th3_bu1ld1ng}", "flag{d34d_dr0p_r0t_47}",
                 "flag{r3d4ct10n_str1k3s_ag41n}", "flag{s1d3_d00r_w1d3_0p3n}"],
         "op2": ["flag{1d0r_f1nds_th3_adm1n}", "flag{3x1f_s3lf13_l34ks}",
                 "flag{sql1_r34ds_4ll_t1ck3ts}", "flag{n1ght_sh1ft_cl0ck3d_0ut}"],
+        "op3": ["flag{n1ghtj4r_l3ft_tr4cks}", "flag{biryani99}", "flag{g1t_h1st0ry_k33ps_s3cr3ts}"],
+        "op4": ["flag{t00lt1p_t0ld_th3_s3cr3t}", "flag{w0rld_r34d4bl3_00ps}", "flag{n0_g4dg3t_ju5t_y0u}"],
     }
 
     def op_stage_submit(op_id, n, flag):
@@ -542,7 +658,7 @@ def main():
             ops_index = r.read().decode()
         check("operations index linked from board header", 'href="/operations"' in board)
         check("operations index lists the 4 operations", ops_index.count('class="card op-card"') == 4)
-        check("operations index marks Set 2 coming soon", "Coming soon" in ops_index)
+        check("operations index shows both sets live", "Coming soon" not in ops_index and ops_index.count('class="box final"') == 2)
         check("operations index leaks no flags", "flag{" not in ops_index)
 
         fragments = []
@@ -560,10 +676,9 @@ def main():
                     fragments.append(res["fragment"])
             check(f"{op_id} stage 1 rejects a wrong flag", op_stage_submit(op_id, 1, "flag{nope}")["correct"] is False)
 
-        check("Set 1 revealed four ordered fragments", fragments == ["[1/4] THE", "[2/4] NEST", "[3/4] IS", "[4/4] OPEN"])
-
-        coming = op_stage_submit("op3", 1, "anything")
-        check("coming-soon stage is locked", coming.get("correct") is False and coming.get("locked") is True)
+        check("Set 1 revealed four ordered fragments", fragments[:4] == ["[1/4] THE", "[2/4] NEST", "[3/4] IS", "[4/4] OPEN"])
+        check("Set 2 revealed five ordered fragments",
+              fragments[4:] == ["[5/9] THIS", "[6/9] WAS", "[7/9] YOUR", "[8/9] ENTRY", "[9/9] TEST"], str(fragments[4:]))
 
         good = set_final_submit("set1", "the nest is open")
         check("Set 1 final accepts the assembled fragments", good.get("correct") is True)
@@ -571,6 +686,17 @@ def main():
         check("Set 1 final shows the ending screen", good.get("ending_title") == "INFILTRATION COMPLETE")
         bad = set_final_submit("set1", "wrong words")
         check("Set 1 final rejects a wrong assembly", bad.get("correct") is False)
+
+        good2 = set_final_submit("set2", "this was your entry test")
+        check("Set 2 final accepts the assembled fragments", good2.get("correct") is True)
+        check("Set 2 final returns the set flag", good2.get("flag") == "flag{th1s_w4s_y0ur_3ntry_t3st}")
+        check("Set 2 final shows MISSION COMPLETE", good2.get("ending_title") == "MISSION COMPLETE")
+        check("Set 2 ending reveals the twist", "Blackbox was TinkerHub all along" in good2.get("ending_body", "")
+              and "It was how we found you" in good2.get("ending_body", ""))
+        check("Set 2 final rejects the fragments out of order",
+              set_final_submit("set2", "this was your test entry").get("correct") is False)
+        check("Set 2 final does not accept Set 1's phrase",
+              set_final_submit("set2", "the nest is open").get("correct") is False)
 
         try:
             urllib.request.urlopen(board_base + "/operations/nope", timeout=5)
