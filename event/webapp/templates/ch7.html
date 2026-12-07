@@ -8,6 +8,9 @@
   {% if profile %}
     <p>Username: <strong>{{ profile.username }}</strong></p>
     <p>{{ profile.note }}</p>
+    {% if profile.manager %}
+      <p>Your manager: #{{ profile.manager }}</p>
+    {% endif %}
     {% if profile.secret %}
       <p style="color: green;"><strong>{{ profile.secret }}</strong></p>
     {% endif %}

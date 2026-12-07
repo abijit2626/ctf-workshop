@@ -5,11 +5,14 @@ Run after `./event.sh up`. Exits non-zero if anything is broken.
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.request
 import urllib.parse
 
 WEB_BASE = "http://localhost:5000"
+CTFD_BASE = "http://localhost:8000"
+SHELL_BASE = "http://localhost:7681"
 HOST = "localhost"
 
 EXPECTED = {
@@ -25,7 +28,7 @@ EXPECTED = {
     "web_ch4": "flag{1nsp3ct_th3_dom}",
     "web_ch5": "flag{c00k13_j4r_s3cr3ts}",
     "web_ch6": "flag{r0l3_fl1p_pr1v_3sc}",
-    "web_ch7": "flag{1d0r_us3r_103_pwn3d}",
+    "web_ch7": "flag{1d0r_m4n4g3r_pwn3d}",
     "web_ch8": "flag{sql1_1s_n3v3r_s4f3}",
     "web_ch9": "flag{xss_st34ls_c00k13s}",
     # Steganography
@@ -57,14 +60,43 @@ def wait_for_web(timeout=30):
     return False
 
 
-def wait_for_port(port, timeout=30):
+def wait_for_ctfd(timeout=90):
     deadline = time.time() + timeout
     while time.time() < deadline:
         try:
-            with socket.create_connection((HOST, port), timeout=2):
-                return True
-        except OSError:
+            with urllib.request.urlopen(CTFD_BASE + "/", timeout=2) as r:
+                if r.status == 200:
+                    return True
+        except Exception:
             time.sleep(1)
+    return False
+
+
+def wait_for_shell(timeout=30):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            with urllib.request.urlopen(SHELL_BASE + "/healthz", timeout=2) as r:
+                if r.status == 200:
+                    return True
+        except Exception:
+            time.sleep(1)
+    return False
+
+
+def wait_for_port(port, timeout=30, probe=None):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            with socket.create_connection((HOST, port), timeout=2) as s:
+                s.settimeout(2)
+                if probe:
+                    s.sendall(probe)
+                if s.recv(1):
+                    return True
+        except OSError:
+            pass
+        time.sleep(0.5)
     return False
 
 
@@ -85,7 +117,14 @@ def raw_tcp_exchange(port, send_lines, read_timeout=2):
     s.settimeout(read_timeout)
     buf = b""
     try:
-        buf += s.recv(4096)
+        if not send_lines:
+            while True:
+                chunk = s.recv(4096)
+                if not chunk:
+                    break
+                buf += chunk
+        else:
+            buf += s.recv(4096)
     except socket.timeout:
         pass
     for line in send_lines:
@@ -124,15 +163,35 @@ def http_over_socket(port, host_header):
 def main():
     print("=== Waiting for services ===")
     check("webapp reachable", wait_for_web())
+    check("CTFd reachable", wait_for_ctfd())
+    check("shell launcher reachable", wait_for_shell())
+    req = urllib.request.Request(SHELL_BASE + "/shell/")
+    req.add_header("Cookie", "role=user")
+    try:
+        with urllib.request.urlopen(req, timeout=5) as r:
+            shell_unauth = r.read().decode("utf-8", errors="replace")
+        check(
+            "shell launcher prompts login on non-CTFd cookie",
+            "Sign in required" in shell_unauth and "/shell/login" in shell_unauth,
+        )
+    except Exception as e:
+        check("shell launcher prompts login on non-CTFd cookie", False, str(e))
     for port in (2121, 9200, 7331, 2100, 4444, 8080):
-        check(f"recon port {port} reachable", wait_for_port(port))
+        probe = b"GET / HTTP/1.1\r\nHost: probe\r\n\r\n" if port == 8080 else None
+        check(f"recon port {port} reachable", wait_for_port(port, probe=probe))
 
     print("\n=== Network Recon ===")
     banner = raw_tcp_exchange(7331, [])
     check("diagnostics port flag", EXPECTED["recon_diagnostics"] in banner)
 
+    banner_9200 = raw_tcp_exchange(9200, [])
+    check("port 9200 banner leaks host", "internal.tinkercorp.lab" in banner_9200)
+
     ftp = raw_tcp_exchange(2100, ["USER anonymous\r\n", "PASS x\r\n", "RETR flag.txt\r\n"])
     check("anonymous FTP flag", EXPECTED["recon_anon_ftp"] in ftp)
+
+    ftp_notes = raw_tcp_exchange(2100, ["USER anonymous\r\n", "PASS x\r\n", "RETR notes.txt\r\n"])
+    check("anonymous FTP notes.txt clue", "T1BFTiBTRVNBTUU=" in ftp_notes)
 
     secret = raw_tcp_exchange(4444, ["OPEN SESAME\n"])
     check("secret command flag", EXPECTED["recon_secret_cmd"] in secret)
@@ -172,7 +231,8 @@ def main():
 
     ch7_own, _ = http_get("/ch7/profile?user_id=104")
     check("ch7 own profile has no flag", EXPECTED["web_ch7"] not in ch7_own)
-    ch7_idor, _ = http_get("/ch7/profile?user_id=103")
+    check("ch7 own profile shows manager #87 clue", "#87" in ch7_own)
+    ch7_idor, _ = http_get("/ch7/profile?user_id=87")
     check("ch7 IDOR flag", EXPECTED["web_ch7"] in ch7_idor)
 
     fail_page = http_post("/login", {"username": "admin", "password": "wrong"})
@@ -203,6 +263,13 @@ def main():
         except Exception as e:
             check(f"{fname} downloadable via portal", False, str(e))
 
+    try:
+        with urllib.request.urlopen(f"{WEB_BASE}/static/challenges/lsb_starter.py", timeout=5) as r:
+            starter = r.read().decode("utf-8", errors="replace")
+        check("lsb_starter.py downloadable via portal", "____" in starter, f"{len(starter)} bytes")
+    except Exception as e:
+        check("lsb_starter.py downloadable via portal", False, str(e))
+
     if "stego_strings" in downloaded:
         text = downloaded["stego_strings"].decode(errors="replace")
         check("strings flag present in file bytes", EXPECTED["stego_strings"] in text)
@@ -212,34 +279,39 @@ def main():
         check("extension-mismatch flag present in file bytes", EXPECTED["stego_ext_mismatch"] in text)
         check("extension-mismatch file is actually a PNG", downloaded["stego_ext_mismatch"].startswith(b"\x89PNG"))
 
-    if "stego_exif" in downloaded:
-        tmp = "/tmp/_selftest_exif.jpg"
-        with open(tmp, "wb") as f:
-            f.write(downloaded["stego_exif"])
-        out = subprocess.run(["exiftool", tmp], capture_output=True, text=True).stdout
-        check("EXIF flag present", EXPECTED["stego_exif"] in out)
+    with tempfile.TemporaryDirectory() as tmpdir:
+        if "stego_exif" in downloaded:
+            tmp = f"{tmpdir}/exif.jpg"
+            with open(tmp, "wb") as f:
+                f.write(downloaded["stego_exif"])
+            try:
+                out = subprocess.run(["exiftool", tmp], capture_output=True, text=True).stdout
+            except FileNotFoundError:
+                from PIL import Image
+                out = str(dict(Image.open(tmp).getexif()))
+            check("EXIF flag present", EXPECTED["stego_exif"] in out)
 
-    if "stego_lsb" in downloaded:
-        tmp = "/tmp/_selftest_lsb.png"
-        with open(tmp, "wb") as f:
-            f.write(downloaded["stego_lsb"])
-        out = subprocess.run(
-            ["python3", "stego/decode_lsb.py", tmp], capture_output=True, text=True, cwd=BASE_DIR,
-        ).stdout.strip()
-        check("LSB decode matches flag", out == EXPECTED["stego_lsb"], out)
+        if "stego_lsb" in downloaded:
+            tmp = f"{tmpdir}/lsb.png"
+            with open(tmp, "wb") as f:
+                f.write(downloaded["stego_lsb"])
+            out = subprocess.run(
+                ["python3", "stego/decode_lsb.py", tmp], capture_output=True, text=True, cwd=BASE_DIR,
+            ).stdout.strip()
+            check("LSB decode matches flag", out == EXPECTED["stego_lsb"], out)
 
-    if "stego_qr" in downloaded:
-        tmp = "/tmp/_selftest_qr.png"
-        with open(tmp, "wb") as f:
-            f.write(downloaded["stego_qr"])
-        try:
-            from pyzbar import pyzbar
-            from PIL import Image
-            decoded = pyzbar.decode(Image.open(tmp))
-            texts = [d.data.decode() for d in decoded]
-            check("QR code decodes to flag", EXPECTED["stego_qr"] in texts, str(texts))
-        except ImportError:
-            print("[SKIP] QR decode check - pyzbar not installed on this machine (fine, participants use their phone)")
+        if "stego_qr" in downloaded:
+            tmp = f"{tmpdir}/qr.png"
+            with open(tmp, "wb") as f:
+                f.write(downloaded["stego_qr"])
+            try:
+                from pyzbar import pyzbar
+                from PIL import Image
+                decoded = pyzbar.decode(Image.open(tmp))
+                texts = [d.data.decode() for d in decoded]
+                check("QR code decodes to flag", EXPECTED["stego_qr"] in texts, str(texts))
+            except ImportError:
+                print("[SKIP] QR decode check - pyzbar not installed on this machine (fine, participants use their phone)")
 
     print("\n=== Summary ===")
     failed = [name for name, ok, _ in results if not ok]
