@@ -1,6 +1,6 @@
 # Answer Key (organizer reference - not for participants)
 
-Full solve steps + flags for all 19 challenges. Replace `<ip>` with the LAN
+Full solve steps + flags for all 23 challenges. Replace `<ip>` with the LAN
 IP printed by `./event.sh up`. Tiered hints (for participants) live in
 `ctfd-import/challenges.yml`, not here.
 
@@ -121,9 +121,10 @@ Flag is encoded in the least-significant bit of each pixel's R/G/B values.
 
 ## SHADOWLINE prerequisites (spy story)
 
-Appended after the stego round, so they are board challenges 18 and 19.
-Both prepare players for Op 1. Regenerate the download with
-`python3 spy/generate_all.py`.
+Appended after the stego round, so they are board challenges 18-23.
+Every download is built by `python3 spy/generate_all.py` (standard library,
+plus `git` for Loose Lips). It is deterministic: rerunning it gives
+byte-identical files.
 
 ### 18. The Agent's Cipher (`intercepted_transmission.txt`) - `flag{tw0_l4y3rs_0f_d1sgu1s3}`
 Wren's message was ROT13'd, then Base64'd. Undo in reverse order:
@@ -148,9 +149,57 @@ Different from Company Announcements (ch1): there the text is invisible
 (white on white, unselectable); here it is visibly "redacted" and the lesson
 is that covering text is not removing it.
 
+### 20. The Logbook (`tinkercorp_access.log`) - `flag{3am_l0g1ns_4r3_n3v3r_g00d}`
+One day of portal traffic, ~1,940 lines. Every successful login (`302` on
+`POST /login`) has a flag-shaped `session=` tag; ~50 are decoys.
+```
+grep '" 401 ' tinkercorp_access.log | awk '{print $1}' | sort | uniq -c | sort -rn | head
+#   8 203.0.113.77   <- external, top of the list
+#   4 10.20.4.109    <- staff member who forgot their password at 10:0x (decoy)
+grep 203.0.113.77 tinkercorp_access.log
+```
+The intruder: 03:12-03:14, external IP, `python-requests` user agent, eight
+`401`s for `k.mercer` (Head of Security, who normally logs in from
+10.20.1.9 in office hours), then a `302` whose tag is the flag. Decoys that
+make one signal alone insufficient: a night guard logs in cleanly at 00:2x
+and 02:0x, a night owl at 23:41, a search crawler visits at night, and a
+staff member fails 4 times in the morning.
+
+### 21. Crack the Hash (`vault_dump.txt`, `wordlist.txt`, `hash_starter.py`) - `flag{stapl3rsaurus}`
+`o.brandt`'s unsalted MD5 is `385bb4749385727ed5727642eae2f964`. Fill the
+starter's blank with `word.encode()` and run it next to `wordlist.txt`:
+```
+python3 hash_starter.py           # Password found: stapl3rsaurus
+# or, no Python:
+while read w; do [ "$(printf %s "$w" | md5sum | cut -d' ' -f1)" = 385bb4749385727ed5727642eae2f964 ] && echo "$w"; done < wordlist.txt
+```
+Submit `flag{stapl3rsaurus}`. The wordlist is 200 made-up words; the answer
+is word 138.
+
+### 22. Loose Lips (`badge_service_repo.zip`) - `flag{g1t_n3v3r_f0rg3ts}`
+```
+unzip badge_service_repo.zip && cd badge-service
+git log --oneline                 # "Add door controller config", later "Remove secrets.env ..."
+git log -p | grep flag            # or: git show HEAD~3 -- config/secrets.env
+```
+The working tree is clean and `.gitignore` lists `config/secrets.env`. Git
+objects are zlib-compressed, so `grep -r` or `strings` on the folder or the
+zip finds nothing. If git complains about "dubious ownership" on a USB or
+shared drive, run `git config --global --add safe.directory '*'`.
+
+### 23. Locked Briefcase (`locked_briefcase.zip`, `desk_note.txt`) - `flag{d00r_numb3r_1s_n0t_4_p4ssw0rd}`
+The sticky note says: first car's name + office door number, all lowercase.
+First car: "Gherkin" (photo caption; "The Fridge" is his current car).
+Door: "ROOM 417" (badge no. 5521 is the decoy). Password: `gherkin417`.
+```
+unzip -P gherkin417 locked_briefcase.zip && cat briefcase_contents.txt
+```
+The zip uses classic ZipCrypto, so `unzip`, 7-Zip and Windows Explorer all
+open it.
+
 ---
 
 ## Full verification in one command
 
 `./event.sh test` (or `./event.sh up`, which runs this automatically) checks
-all 19 flags end-to-end and refuses to print "ready" if anything's broken.
+all 23 flags end-to-end and refuses to print "ready" if anything's broken.

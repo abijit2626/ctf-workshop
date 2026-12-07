@@ -1,0 +1,8 @@
+TinkerCorp staff vault - partial export (recovered by Wren)
+Storage: MD5, no salt
+------------------------------------------------------------
+username      password_md5
+o.brandt      385bb4749385727ed5727642eae2f964
+------------------------------------------------------------
+Wren's note: Otto from IT picks his passwords from a list of
+"fun words" pinned above his desk. I copied the list: wordlist.txt
