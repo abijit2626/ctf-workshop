@@ -7,6 +7,7 @@ broken.
 import base64
 import codecs
 import hashlib
+import http.client
 import http.cookiejar
 import io
 import os
@@ -533,7 +534,6 @@ def main():
 
         # Browsers share cookies across ports of one host, and CTFd's cookie is
         # called "session": the corp apps must use their own cookie names.
-        import http.client
         names = []
         for port, path, form in ((10080, "/staff-portal-login", {"username": "divya.nair", "password": "Tinker@2047"}),
                                  (10090, "/login", {"username": "nightjar", "password": "Quiet-Wings-2026"})):
