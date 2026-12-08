@@ -1,6 +1,13 @@
 services:
   recon:
     build: ./recon
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    pids_limit: 256
     ports:
       - "2121:2121"
       - "9200:9200"
@@ -8,5 +15,12 @@ services:
 
   webapp:
     build: ./webapp
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    pids_limit: 128
     ports:
       - "5000:5000"

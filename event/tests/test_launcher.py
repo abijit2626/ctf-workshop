@@ -95,6 +95,20 @@ class ClientIpTests(unittest.IsolatedAsyncioTestCase):
         await proxies.ips()
         self.assertEqual(len(calls), 2)
 
+    async def test_empty_dns_retries_after_short_empty_ttl(self):
+        calls = []
+        now = [0.0]
+
+        async def resolver(host):
+            calls.append(host)
+            return set() if len(calls) == 1 else {"10.0.0.2"}
+
+        proxies = launcher.TrustedProxies(["proxy"], ttl=30, empty_ttl=2.0, clock=lambda: now[0], resolver=resolver)
+        self.assertEqual(await proxies.ips(), frozenset())
+        now[0] = 2.5
+        self.assertEqual(await proxies.ips(), frozenset({"10.0.0.2"}))
+        self.assertEqual(len(calls), 2)
+
 
 class FakeSpawner:
     """Mirrors the real spawner contract: sweep() removes every shell not in `keep`."""
@@ -150,8 +164,62 @@ class ReaperRaceTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(TimeoutError):
             await manager.ensure_container(1, "cookie", "x")
         self.assertEqual(manager._starting, {})
-        await manager.reap_once()  # leftover container is now fair game
         self.assertEqual(spawner.alive, {})
+        await manager.reap_once()
+        self.assertEqual(spawner.alive, {})
+
+    async def test_disconnect_ws_does_not_kill_active_replacement_ws(self):
+        spawner = FakeSpawner()
+
+        async def fast_ready(_name):
+            return
+
+        manager = launcher.ShellManager(spawner, auth_ok, ready_fn=fast_ready)
+        await manager.ensure_container(1, "cookie", "x")
+        ws1, ws2 = object(), object()
+        self.assertTrue(await manager.register_ws(1, ws1))
+        self.assertTrue(await manager.register_ws(1, ws2))
+        await manager.disconnect_ws(1, ws1)
+        self.assertEqual(len(spawner.alive), 1)
+        self.assertEqual(manager.sessions[1].active_ws, 1)
+        await manager.disconnect_ws(1, ws2)
+        self.assertEqual(spawner.alive, {})
+
+    async def test_max_ws_per_user_enforced(self):
+        spawner = FakeSpawner()
+
+        async def fast_ready(_name):
+            return
+
+        manager = launcher.ShellManager(spawner, auth_ok, ready_fn=fast_ready)
+        await manager.ensure_container(1, "cookie", "x")
+        for _ in range(launcher.MAX_WS_PER_USER):
+            self.assertTrue(await manager.register_ws(1, object()))
+        self.assertFalse(await manager.register_ws(1, object()))
+
+    async def test_reap_once_continues_after_single_user_error(self):
+        spawner = FakeSpawner()
+        orig_stop = spawner.stop
+
+        async def flaky_stop(uid):
+            if uid == 1:
+                raise RuntimeError("transient error")
+            await orig_stop(uid)
+
+        spawner.stop = flaky_stop
+
+        async def expired_auth(_cookie):
+            return None
+
+        async def fast_ready(_name):
+            return
+
+        manager = launcher.ShellManager(spawner, expired_auth, ready_fn=fast_ready)
+        await manager.ensure_container(1, "c1", "u1")
+        await manager.ensure_container(2, "c2", "u2")
+        await manager.reap_once()
+        self.assertNotIn(2, manager.sessions)
+        self.assertTrue(spawner.sweeps)
 
 
 class LoginRateLimitEndToEnd(unittest.IsolatedAsyncioTestCase):
@@ -182,6 +250,61 @@ class LoginRateLimitEndToEnd(unittest.IsolatedAsyncioTestCase):
         with mock.patch.object(launcher, "TRUST_PROXY_HEADERS", True):
             statuses = await self._hammer(fake_proxies("127.0.0.1"))
         self.assertNotIn(429, statuses)
+
+
+class HardeningEndpointTests(unittest.IsolatedAsyncioTestCase):
+    async def _make_client(self, trusted_proxies=None):
+        spawner = FakeSpawner()
+
+        async def fast_ready(_name):
+            return
+
+        manager = launcher.ShellManager(spawner, auth_ok, ready_fn=fast_ready)
+        app = launcher.create_app(spawner=spawner, auth_fn=auth_ok, manager=manager, trusted_proxies=trusted_proxies)
+        return TestClient(TestServer(app))
+
+    async def test_duplicate_session_cookie_is_rejected(self):
+        async with await self._make_client() as client:
+            origin = f"http://127.0.0.1:{client.server.port}"
+            for method, path, hdrs in (
+                ("GET", "/shell/", {"Cookie": "session=a; session=b"}),
+                ("POST", "/shell/stop", {"Origin": origin, "Cookie": "session=a; session=b"}),
+                ("GET", "/shell/term/", {"Cookie": "session=a; session=b"}),
+            ):
+                resp = await client.request(method, path, headers=hdrs)
+                self.assertEqual(resp.status, 403)
+
+    async def test_sec_fetch_site_blocks_cross_site_term(self):
+        async with await self._make_client() as client:
+            for site in ("cross-site", "same-site"):
+                resp = await client.get("/shell/term/", headers={"Cookie": "session=ok", "Sec-Fetch-Site": site})
+                self.assertEqual(resp.status, 403)
+
+    async def test_cloudflare_https_origin_allowed_only_from_trusted_proxy(self):
+        with mock.patch.object(launcher, "TRUST_PROXY_HEADERS", True):
+            async with await self._make_client(fake_proxies("127.0.0.1")) as client:
+                https_origin = f"https://127.0.0.1:{client.server.port}"
+                resp = await client.post(
+                    "/shell/stop",
+                    headers={"Origin": https_origin, "X-Forwarded-Proto": "http, https", "Cookie": "session=ok"},
+                    allow_redirects=False,
+                )
+                self.assertEqual(resp.status, 302)
+                spoofed = await client.post(
+                    "/shell/stop",
+                    headers={"Origin": https_origin, "X-Forwarded-Proto": "https, http", "Cookie": "session=ok"},
+                    allow_redirects=False,
+                )
+                self.assertEqual(spoofed.status, 403)
+
+            async with await self._make_client(fake_proxies("172.18.0.5")) as client:
+                https_origin = f"https://127.0.0.1:{client.server.port}"
+                resp = await client.post(
+                    "/shell/stop",
+                    headers={"Origin": https_origin, "X-Forwarded-Proto": "https", "Cookie": "session=ok"},
+                    allow_redirects=False,
+                )
+                self.assertEqual(resp.status, 403)
 
 
 if __name__ == "__main__":

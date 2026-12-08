@@ -15,8 +15,10 @@ published-port host works identically everywhere.
 
 Stdlib only, no external deps, fully offline at runtime.
 """
+import ipaddress
 import socketserver
 import threading
+import time
 
 FLAG_DIAGNOSTICS = "flag{n3tw0rk_r3c0n_1s_ez}"
 FLAG_ANON_FTP = "flag{an0n_ftp_no_p4ssw0rd}"
@@ -27,6 +29,48 @@ SECRET_PHRASE = "OPEN SESAME"
 MAX_LINE_BYTES = 4096
 MAX_HTTP_HEADERS = 64
 MAX_ACTIVE_PER_PORT = 128  # extra connections are closed immediately so floods can't exhaust threads
+STUDENT_NET = ipaddress.ip_network("10.10.10.128/25")  # unique per-user browser shells (never NAT'd)
+MAX_ACTIVE_PER_STUDENT_IP = 16  # strict cap per student container so one workspace can't starve the room
+MAX_ACTIVE_PER_NAT_IP = 96      # headroom for 45+ NAT'd college WiFi laptops + loadtest.py, reserving 32/128 slots for shells
+MAX_SESSION_SEC = 60
+MAX_FTP_COMMANDS = 64
+
+
+def _ip_limit(ip: str) -> int:
+    try:
+        addr = ipaddress.ip_address(ip)
+        if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped:
+            addr = addr.ipv4_mapped
+        if addr in STUDENT_NET:
+            return MAX_ACTIVE_PER_STUDENT_IP
+    except ValueError:
+        pass
+    return MAX_ACTIVE_PER_NAT_IP
+
+
+def _remaining_timeout(deadline, cap=30.0):
+    return max(0.0, min(cap, deadline - time.monotonic()))
+
+
+def _readline_deadline(sock, buf: bytearray, deadline: float, max_bytes: int = MAX_LINE_BYTES) -> bytes:
+    """Read up to max_bytes or newline within a hard wall-clock session deadline."""
+    while True:
+        nl = buf.find(b"\n")
+        if nl != -1 or len(buf) >= max_bytes:
+            end = min(nl + 1, max_bytes) if nl != -1 else max_bytes
+            line = bytes(buf[:end])
+            del buf[:end]
+            return line
+        rem = _remaining_timeout(deadline)
+        if rem <= 0:
+            return b""
+        sock.settimeout(rem)
+        chunk = sock.recv(min(4096, max_bytes - len(buf)))
+        if not chunk:
+            line = bytes(buf)
+            buf.clear()
+            return line
+        buf.extend(chunk)
 # Clue for the secret phrase challenge, left on the anonymous file server.
 FTP_NOTES = (
     "Note to self: the door on port 4444 wants the phrase Ali Baba used.\r\n"
@@ -68,13 +112,15 @@ class DecoyBannerHandler(socketserver.BaseRequestHandler):
 
 class AnonFTPHandler(socketserver.StreamRequestHandler):
     def handle(self):
-        self.request.settimeout(30)
+        deadline = time.monotonic() + MAX_SESSION_SEC
+        buf = bytearray()
         user_ok = False
         logged_in = False
         try:
+            self.request.settimeout(30)
             self.wfile.write(b"220 TinkerCorp FTP Server (chal-ftp) ready.\r\n")
-            while True:
-                line = self.rfile.readline(MAX_LINE_BYTES)
+            for _ in range(MAX_FTP_COMMANDS):
+                line = _readline_deadline(self.request, buf, deadline)
                 if not line:
                     return
                 cmd = line.decode(errors="replace").strip()
@@ -131,10 +177,15 @@ class AnonFTPHandler(socketserver.StreamRequestHandler):
 
 class SecretCommandHandler(socketserver.StreamRequestHandler):
     def handle(self):
-        self.request.settimeout(30)
+        deadline = time.monotonic() + MAX_SESSION_SEC
+        buf = bytearray()
         try:
+            rem = _remaining_timeout(deadline)
+            if rem <= 0:
+                return
+            self.request.settimeout(rem)
             self.wfile.write(b"Enter the access phrase: ")
-            line = self.rfile.readline(MAX_LINE_BYTES)
+            line = _readline_deadline(self.request, buf, deadline)
             phrase = line.decode(errors="replace").strip()
             if phrase == SECRET_PHRASE:
                 self.wfile.write((FLAG_SECRET_CMD + "\n").encode())
@@ -148,12 +199,13 @@ class SecretCommandHandler(socketserver.StreamRequestHandler):
 
 class HostHeaderHandler(socketserver.StreamRequestHandler):
     def handle(self):
-        self.request.settimeout(30)
+        deadline = time.monotonic() + MAX_SESSION_SEC
+        buf = bytearray()
         try:
-            request_line = self.rfile.readline(MAX_LINE_BYTES).decode(errors="replace")
+            request_line = _readline_deadline(self.request, buf, deadline).decode(errors="replace")
             headers = {}
             for _ in range(MAX_HTTP_HEADERS):
-                header_line = self.rfile.readline(MAX_LINE_BYTES).decode(errors="replace")
+                header_line = _readline_deadline(self.request, buf, deadline).decode(errors="replace")
                 if header_line in ("\r\n", "\n", ""):
                     break
                 if ":" in header_line:
@@ -189,23 +241,41 @@ class ThreadingTCPServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
 
     def __init__(self, *args, **kwargs):
         self._slots = threading.BoundedSemaphore(MAX_ACTIVE_PER_PORT)
+        self._ip_lock = threading.Lock()
+        self._ip_counts: dict[str, int] = {}
         super().__init__(*args, **kwargs)
 
+    def _release_slot(self, ip: str):
+        with self._ip_lock:
+            cnt = self._ip_counts.get(ip, 0) - 1
+            if cnt <= 0:
+                self._ip_counts.pop(ip, None)
+            else:
+                self._ip_counts[ip] = cnt
+        self._slots.release()
+
     def process_request(self, request, client_address):
-        if not self._slots.acquire(blocking=False):
-            self.shutdown_request(request)
-            return
+        ip = client_address[0] if client_address else ""
+        with self._ip_lock:
+            if self._ip_counts.get(ip, 0) >= _ip_limit(ip):
+                self.shutdown_request(request)
+                return
+            if not self._slots.acquire(blocking=False):
+                self.shutdown_request(request)
+                return
+            self._ip_counts[ip] = self._ip_counts.get(ip, 0) + 1
         try:
             super().process_request(request, client_address)
         except Exception:
-            self._slots.release()
+            self._release_slot(ip)
             raise
 
     def process_request_thread(self, request, client_address):
+        ip = client_address[0] if client_address else ""
         try:
             super().process_request_thread(request, client_address)
         finally:
-            self._slots.release()
+            self._release_slot(ip)
 
 
 PORT_HANDLERS = {

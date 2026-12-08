@@ -91,7 +91,7 @@ challenges:
           encoding: search "Base64".
       - cost: 15
         content: >
-          Decode it with `echo "<string>" | base64 -d` (or CyberChef), then
+          Decode it with `echo "<string>" | base64 -d` (or CyberChef if online), then
           connect with `nc <ip> 4444` and type the result exactly.
 
   - title: "Wrong Address (stretch)"
@@ -433,10 +433,9 @@ challenges:
           encode hidden text.
       - cost: 15
         content: >
-          Easy way: in CyberChef, load the image and use "Extract LSB" with
-          colours R, G, B, pixel order Row, bit 0. Coding way: fill in the
-          blank in `lsb_starter.py` (`value & 1`). The message ends at
-          `@@END@@`.
+          Coding way: fill in the blank in `lsb_starter.py` (`value & 1`). The
+          message ends at `@@END@@`. (If online, CyberChef's "Extract LSB" with
+          colours R, G, B, pixel order Row, bit 0 also works.)
 
   - title: "Team Offsite Photo (stretch)"
     category: "Steganography"

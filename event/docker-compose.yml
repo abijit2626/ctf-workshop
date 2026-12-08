@@ -39,7 +39,7 @@ services:
         ipv4_address: 10.10.10.11
 
   ctfd:
-    image: ctfd/ctfd:latest
+    image: ctfd/ctfd:3.8.9
     restart: unless-stopped
     ports:
       - "8000:8000"
@@ -57,6 +57,8 @@ services:
     networks:
       - default
       - ctfd-net
+    mem_limit: 1024m
+    pids_limit: 256
     depends_on:
       db:
         condition: service_healthy
@@ -67,7 +69,7 @@ services:
     image: mariadb:10.11
     restart: unless-stopped
     environment:
-      - MYSQL_ROOT_PASSWORD=${CTFD_DB_PASSWORD}
+      - MYSQL_ROOT_PASSWORD=${CTFD_DB_ROOT_PASSWORD:-${CTFD_DB_PASSWORD}}
       - MYSQL_USER=ctfd
       - MYSQL_PASSWORD=${CTFD_DB_PASSWORD}
       - MYSQL_DATABASE=ctfd
@@ -81,6 +83,8 @@ services:
       - ${CTFD_DB_DIR:-./.data/mysql}:/var/lib/mysql
     networks:
       - ctfd-net
+    mem_limit: 1024m
+    pids_limit: 256
     healthcheck:
       test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
       interval: 5s
@@ -91,6 +95,8 @@ services:
   cache:
     image: redis:7-alpine
     restart: unless-stopped
+    mem_limit: 256m
+    pids_limit: 128
     networks:
       - ctfd-net
 
@@ -112,6 +118,7 @@ services:
       - WORKSPACE_IMAGE=ctf-student-shell:latest
       - LAB_NETWORK=ctf-lab-net
       - MAX_CONTAINERS=50
+      - SPAWNER_SECRET=${SPAWNER_SECRET:-}
 
   shell-launcher:
     build: ./shell/launcher
@@ -133,6 +140,7 @@ services:
     environment:
       - CTFD_URL=http://ctfd:8000
       - SPAWNER_URL=http://shell-spawner:7682
+      - SPAWNER_SECRET=${SPAWNER_SECRET:-}
     depends_on:
       - ctfd
       - shell-spawner

@@ -18,9 +18,23 @@ DB_PATH = "file:tinkerdb?mode=memory&cache=shared"
 _keepalive = sqlite3.connect(DB_PATH, uri=True)  # keeps the in-memory db alive for app lifetime
 
 
+MAX_SQL_PROGRESS_CALLS = 200
+MAX_SQL_LENGTH = 4096
+
+
 def get_db():
     if "db" not in g:
         g.db = sqlite3.connect(DB_PATH, uri=True)
+        g.db.execute("PRAGMA query_only = ON")
+        if hasattr(g.db, "setlimit"):
+            g.db.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, MAX_SQL_LENGTH)
+        calls = [0]
+
+        def over_budget():
+            calls[0] += 1
+            return calls[0] > MAX_SQL_PROGRESS_CALLS
+
+        g.db.set_progress_handler(over_budget, 1000)
     return g.db
 
 
@@ -65,7 +79,7 @@ def login():
         db = get_db()
         try:
             row = db.execute(query).fetchone()
-        except sqlite3.OperationalError as e:
+        except sqlite3.Error as e:
             error = f"Database error: {e}"
             row = None
         if row:

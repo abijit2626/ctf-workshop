@@ -466,6 +466,17 @@ class DashboardHandler(BaseHTTPRequestHandler):
     def _send_json(self, status, payload):
         self._send(status, "application/json", json.dumps(payload).encode("utf-8"))
 
+    def _allowed_hosts(self):
+        port = self.server.server_port
+        return {f"127.0.0.1:{port}", f"localhost:{port}"}
+
+    def _check_local_host(self):
+        host = self.headers.get("Host", "").strip().lower()
+        if host not in self._allowed_hosts():
+            self._send_json(403, {"error": "Invalid Host header."})
+            return False
+        return True
+
     def _check_csrf(self):
         token = self.headers.get("X-CSRF-Token", "")
         if not secrets.compare_digest(token, CSRF_TOKEN):
@@ -474,7 +485,10 @@ class DashboardHandler(BaseHTTPRequestHandler):
         return True
 
     def _read_json(self):
-        length = int(self.headers.get("Content-Length", "0") or 0)
+        try:
+            length = int(self.headers.get("Content-Length", "0") or 0)
+        except ValueError:
+            return {}
         if length <= 0:
             return {}
         raw = self.rfile.read(min(length, 16384))
@@ -485,6 +499,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
             return {}
 
     def do_GET(self):
+        if not self._check_local_host():
+            return
         if self.path == "/":
             self._send(200, "text/html; charset=utf-8", HTML_PAGE.encode("utf-8"))
         elif self.path == "/api/status":
@@ -511,6 +527,13 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._send_json(404, {"error": "Not found"})
 
     def do_POST(self):
+        if not self._check_local_host():
+            return
+        origin = self.headers.get("Origin", "").strip()
+        if origin:
+            parsed = urllib.parse.urlsplit(origin)
+            if parsed.scheme.lower() not in ("http", "https") or parsed.netloc.lower() not in self._allowed_hosts():
+                return self._send_json(403, {"error": "Cross-origin request blocked."})
         if not self._check_csrf():
             return
 

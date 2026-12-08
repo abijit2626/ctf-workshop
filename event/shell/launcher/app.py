@@ -20,6 +20,7 @@ from aiohttp import WSMsgType, web
 
 CTFD_URL = os.environ.get("CTFD_URL", "http://ctfd:8000").rstrip("/")
 SPAWNER_URL = os.environ.get("SPAWNER_URL", "http://shell-spawner:7682").rstrip("/")
+SPAWNER_SECRET = os.environ.get("SPAWNER_SECRET", "")
 DISCONNECT_GRACE_SEC = int(os.environ.get("DISCONNECT_GRACE_SEC", "10"))
 IDLE_TIMEOUT_SEC = int(os.environ.get("IDLE_TIMEOUT_SEC", "900"))
 MAX_LIFETIME_SEC = int(os.environ.get("MAX_LIFETIME_SEC", "5400"))
@@ -37,6 +38,7 @@ PROXY_DNS_TTL_SEC = float(os.environ.get("PROXY_DNS_TTL_SEC", "30"))
 
 ALLOWED_SUBPATHS = {"", "token", "ws"}
 AUTH_ERROR = object()
+MAX_WS_PER_USER = 4
 STUDENT_NET = ipaddress.ip_network("10.10.10.0/24")  # ctf-lab-net; workspaces never need /shell/login
 LOGIN_MAX_ATTEMPTS = 10
 LOGIN_IP_MAX_ATTEMPTS = 120
@@ -96,9 +98,10 @@ async def wait_for_tcp(host, port=7681, timeout=8.0):
 class HttpSpawnerClient:
     """Async client for the internal hardcoded-policy shell-spawner API."""
 
-    def __init__(self, get_client, base_url=SPAWNER_URL):
+    def __init__(self, get_client, base_url=SPAWNER_URL, spawner_secret=SPAWNER_SECRET):
         self._get_client = get_client
         self.base_url = base_url.rstrip("/")
+        self._headers = {"Authorization": f"Bearer {spawner_secret}"} if spawner_secret else {}
 
     async def ensure(self, user_id: int, expected_name: str | None = None, username: str | None = None) -> dict:
         payload = {}
@@ -109,6 +112,7 @@ class HttpSpawnerClient:
         async with self._get_client().post(
             f"{self.base_url}/containers/{user_id}",
             json=payload,
+            headers=self._headers,
             timeout=aiohttp.ClientTimeout(total=15),
         ) as resp:
             data = await resp.json()
@@ -121,6 +125,7 @@ class HttpSpawnerClient:
     async def stop(self, user_id: int):
         async with self._get_client().delete(
             f"{self.base_url}/containers/{user_id}",
+            headers=self._headers,
             timeout=aiohttp.ClientTimeout(total=10),
         ) as resp:
             if resp.status >= 400:
@@ -130,6 +135,7 @@ class HttpSpawnerClient:
         async with self._get_client().post(
             f"{self.base_url}/sweep",
             json={"keep": sorted(keep_names)},
+            headers=self._headers,
             timeout=aiohttp.ClientTimeout(total=10),
         ) as resp:
             if resp.status >= 400:
@@ -181,6 +187,10 @@ class ShellManager:
                 self._starting[user_id] = name
                 try:
                     await self.ready_fn(name)
+                except BaseException:
+                    with contextlib.suppress(Exception):
+                        await self.spawner.stop(user_id)
+                    raise
                 finally:
                     self._starting.pop(user_id, None)
                 auth_header = res["auth_header"]
@@ -206,66 +216,103 @@ class ShellManager:
         if session is not None:
             session.last_activity = self.clock()
 
-    def register_ws(self, user_id: int, ws):
-        session = self.sessions.get(user_id)
-        if session is not None:
+    async def register_ws(self, user_id: int, ws) -> bool:
+        async with self._lock_for(user_id):
+            session = self.sessions.get(user_id)
+            if session is None or session.active_ws >= MAX_WS_PER_USER:
+                return False
             session.active_ws += 1
             session.disconnected_at = None
             session.last_activity = self.clock()
             session.open_websockets.add(ws)
+            return True
 
     async def disconnect_ws(self, user_id: int, ws):
-        session = self.sessions.get(user_id)
-        if session is None:
-            return
-        session.open_websockets.discard(ws)
-        session.active_ws = max(0, session.active_ws - 1)
-        if session.active_ws == 0:
-            await self.stop_container(user_id)
+        async with self._lock_for(user_id):
+            session = self.sessions.get(user_id)
+            if session is None:
+                return
+            if ws in session.open_websockets:
+                session.open_websockets.discard(ws)
+                session.active_ws = max(0, session.active_ws - 1)
+            if session.active_ws == 0:
+                await self._stop_locked(user_id)
+
+    async def _stop_locked(self, user_id: int):
+        session = self.sessions.pop(user_id, None)
+        if session is not None:
+            for ws in list(session.open_websockets):
+                with contextlib.suppress(Exception):
+                    await ws.close()
+        await self.spawner.stop(user_id)
 
     async def stop_container(self, user_id: int):
         async with self._lock_for(user_id):
-            session = self.sessions.pop(user_id, None)
-            if session is not None:
-                for ws in list(session.open_websockets):
-                    with contextlib.suppress(Exception):
-                        await ws.close()
-            await self.spawner.stop(user_id)
+            await self._stop_locked(user_id)
 
     async def reap_once(self):
         now = self.clock()
         for user_id, session in list(self.sessions.items()):
-            authed = await self.auth_fn(session.cookie)
-            if authed is None:
-                await self.stop_container(user_id)
-            elif (
-                session.active_ws == 0
-                and session.disconnected_at is not None
-                and (now - session.disconnected_at) > self.disconnect_grace_sec
-            ):
-                await self.stop_container(user_id)
-            elif (now - session.last_activity) > self.idle_timeout_sec:
-                await self.stop_container(user_id)
-            elif (now - session.created_at) > self.max_lifetime_sec:
-                await self.stop_container(user_id)
+            try:
+                authed = await self.auth_fn(session.cookie)
+                if authed is None:
+                    await self.stop_container(user_id)
+                elif (
+                    session.active_ws == 0
+                    and session.disconnected_at is not None
+                    and (now - session.disconnected_at) > self.disconnect_grace_sec
+                ):
+                    await self.stop_container(user_id)
+                elif (now - session.last_activity) > self.idle_timeout_sec:
+                    await self.stop_container(user_id)
+                elif (now - session.created_at) > self.max_lifetime_sec:
+                    await self.stop_container(user_id)
+            except Exception:
+                continue
 
         keep = {s.container_name for s in self.sessions.values()}
         keep.update(self._starting.values())
         await self.spawner.sweep(keep)
 
 
-def _check_same_origin(request):
+def _has_duplicate_session_cookie(cookie_header: str) -> bool:
+    count = 0
+    for part in cookie_header.split(";"):
+        name = part.strip().split("=", 1)[0].strip()
+        if name == "session":
+            count += 1
+            if count > 1:
+                return True
+    return False
+
+
+async def _check_same_origin(request, proxies=None):
     origin = request.headers.get("Origin", "")
-    if not origin or urlsplit(origin).netloc.lower() != request.host.lower():
+    parsed = urlsplit(origin)
+    if (
+        not origin
+        or parsed.scheme.lower() not in ("http", "https")
+        or parsed.netloc.lower() != request.host.lower()
+    ):
+        raise web.HTTPForbidden(text="Cross-origin request blocked.")
+    expected_scheme = (request.scheme or "http").lower()
+    if TRUST_PROXY_HEADERS and proxies is not None:
+        trusted = await proxies.ips()
+        if (request.remote or "") in trusted:
+            proto = request.headers.get("X-Forwarded-Proto", "").split(",")[-1].strip().lower()
+            if proto in ("http", "https"):
+                expected_scheme = proto
+    if parsed.scheme.lower() != expected_scheme:
         raise web.HTTPForbidden(text="Cross-origin request blocked.")
 
 
 class TrustedProxies:
     """Resolves the compose service names allowed to vouch for a client IP (cached)."""
 
-    def __init__(self, hosts, *, ttl=PROXY_DNS_TTL_SEC, clock=time.monotonic, resolver=None):
+    def __init__(self, hosts, *, ttl=PROXY_DNS_TTL_SEC, empty_ttl=2.0, clock=time.monotonic, resolver=None):
         self.hosts = tuple(hosts)
         self.ttl = ttl
+        self.empty_ttl = empty_ttl
         self.clock = clock
         self._resolver = resolver or self._dns_resolve
         self._ips: frozenset = frozenset()
@@ -278,7 +325,8 @@ class TrustedProxies:
 
     async def ips(self):
         now = self.clock()
-        if self._resolved_at is None or (now - self._resolved_at) >= self.ttl:
+        effective_ttl = self.ttl if self._ips else self.empty_ttl
+        if self._resolved_at is None or (now - self._resolved_at) >= effective_ttl:
             found = set()
             for host in self.hosts:
                 with contextlib.suppress(Exception):
@@ -451,6 +499,8 @@ def create_app(*, spawner=None, auth_fn=None, manager=None, trusted_proxies=None
 
     async def shell_home(request):
         cookie = request.headers.get("Cookie", "")
+        if _has_duplicate_session_cookie(cookie):
+            raise web.HTTPForbidden(text="Duplicate session cookie rejected.")
         user = await auth(cookie)
         if user is AUTH_ERROR:
             return _page_shell(
@@ -479,7 +529,7 @@ def create_app(*, spawner=None, auth_fn=None, manager=None, trusted_proxies=None
         )
 
     async def shell_login(request):
-        _check_same_origin(request)
+        await _check_same_origin(request, trusted_proxies)
         remote = request.remote or ""
         try:
             from_student_shell = ipaddress.ip_address(remote) in STUDENT_NET
@@ -543,8 +593,11 @@ def create_app(*, spawner=None, auth_fn=None, manager=None, trusted_proxies=None
             )
 
     async def shell_stop(request):
-        _check_same_origin(request)
-        user = await auth(request.headers.get("Cookie", ""))
+        await _check_same_origin(request, trusted_proxies)
+        cookie = request.headers.get("Cookie", "")
+        if _has_duplicate_session_cookie(cookie):
+            raise web.HTTPForbidden(text="Duplicate session cookie rejected.")
+        user = await auth(cookie)
         if user is AUTH_ERROR:
             raise web.HTTPServiceUnavailable(text="CTFd temporarily unavailable.")
         if not isinstance(user, dict):
@@ -560,11 +613,17 @@ def create_app(*, spawner=None, auth_fn=None, manager=None, trusted_proxies=None
         if subpath not in ALLOWED_SUBPATHS:
             raise web.HTTPNotFound()
 
+        fetch_site = request.headers.get("Sec-Fetch-Site", "").strip().lower()
+        if fetch_site in ("same-site", "cross-site"):
+            raise web.HTTPForbidden(text="Cross-origin terminal request blocked.")
+
         is_ws = request.headers.get("Upgrade", "").lower() == "websocket"
         if is_ws:
-            _check_same_origin(request)
+            await _check_same_origin(request, trusted_proxies)
 
         cookie = request.headers.get("Cookie", "")
+        if _has_duplicate_session_cookie(cookie):
+            raise web.HTTPForbidden(text="Duplicate session cookie rejected.")
         user = await auth(cookie)
         if user is AUTH_ERROR:
             raise web.HTTPServiceUnavailable(text="CTFd temporarily unavailable.")
@@ -585,9 +644,10 @@ def create_app(*, spawner=None, auth_fn=None, manager=None, trusted_proxies=None
 
         if is_ws:
             ws_client = web.WebSocketResponse(protocols=("tty",), heartbeat=30)
-            await ws_client.prepare(request)
-            manager.register_ws(user["id"], ws_client)
+            if not await manager.register_ws(user["id"], ws_client):
+                raise web.HTTPTooManyRequests(text="Too many open terminal tabs.")
             try:
+                await ws_client.prepare(request)
                 async with app["http_client"].ws_connect(
                     f"ws://{name}:7681/{subpath}{qs}",
                     headers=upstream_headers,

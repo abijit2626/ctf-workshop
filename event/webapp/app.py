@@ -35,12 +35,15 @@ _keepalive = sqlite3.connect(DB_PATH, uri=True)  # keeps the in-memory db alive 
 
 
 MAX_SQL_PROGRESS_CALLS = 200  # x1000 SQLite VM steps; aborts runaway injected queries
+MAX_SQL_LENGTH = 4096  # bounds zeroblob/randomblob/string allocations in ch8 SQLi
 
 
 def get_db():
     if "db" not in g:
         g.db = sqlite3.connect(DB_PATH, uri=True)
         g.db.execute("PRAGMA query_only = ON")
+        if hasattr(g.db, "setlimit"):
+            g.db.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, MAX_SQL_LENGTH)
         calls = [0]
 
         def over_budget():
@@ -68,6 +71,14 @@ def close_db(exc):
     db = g.pop("db", None)
     if db is not None:
         db.close()
+
+
+@app.after_request
+def set_cache_headers(resp):
+    # Prevent Cloudflare/proxies from caching challenge pages or stripping HTML comments.
+    if not request.path.startswith("/static/"):
+        resp.headers["Cache-Control"] = "no-store, no-transform"
+    return resp
 
 
 # Fake "profile" data for the IDOR challenge (ch7).
@@ -175,7 +186,7 @@ def login():
         db = get_db()
         try:
             row = db.execute(query).fetchone()
-        except sqlite3.OperationalError as e:
+        except sqlite3.Error as e:
             error = f"Database error: {e}"
             row = None
         if row:

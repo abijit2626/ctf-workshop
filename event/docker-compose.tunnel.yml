@@ -2,6 +2,7 @@ services:
   ctfd:
     environment:
       - REVERSE_PROXY=true
+      - TRUSTED_PROXY_HOSTS=cloudflared
 
   shell-launcher:
     environment:
@@ -9,7 +10,7 @@ services:
       - TRUSTED_PROXY_HOSTS=cloudflared
 
   cloudflared:
-    image: cloudflare/cloudflared:latest
+    image: cloudflare/cloudflared:2026.11.2
     restart: unless-stopped
     read_only: true
     cap_drop:

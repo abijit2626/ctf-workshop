@@ -91,7 +91,7 @@ files) during `./event.sh up`.
   `CTF-LAB-ISOLATION` `iptables` chain) blocks student-to-student scanning/pinging;
   `recon` caps at 128 connections/port, `webapp` aborts runaway `ch8` SQLite
   queries, both run non-root/read-only/resource-capped, and `/shell/login`
-  rate-limits at 10 attempts/60s per IP.
+  rate-limits at 10 attempts/60s per `(IP, username)` and 120/60s per IP.
 
 ## Spoiler warning
 

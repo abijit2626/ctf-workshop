@@ -1,3 +1,6 @@
+import http.client
+import threading
+import time
 import unittest
 
 import _load
@@ -33,6 +36,8 @@ class FakeContainers:
         return out
 
     def run(self, **kwargs):
+        if getattr(self, "delay", 0):
+            time.sleep(self.delay)
         self.run_kwargs.append(kwargs)
         uid = int(kwargs["labels"]["ctf.user_id"])
         self.items.append(FakeContainer(kwargs["name"], uid, self.items))
@@ -62,6 +67,9 @@ class SpawnerTests(unittest.TestCase):
         self.assertIn("no-new-privileges:true", kw["security_opt"])
         self.assertEqual(kw["pids_limit"], 64)
         self.assertNotIn("volumes", kw)
+        self.assertIn("nosuid", kw["tmpfs"]["/home/player"])
+        self.assertIn("nodev", kw["tmpfs"]["/home/player"])
+        self.assertIn("nodev", kw["tmpfs"]["/tmp"])
         self.assertTrue(kw["name"].startswith("ctf-shell-alice-smith-7-"))
 
     def test_sweep_spares_a_freshly_created_shell(self):
@@ -111,6 +119,72 @@ class SpawnerTests(unittest.TestCase):
             sp.ensure(uid, username=f"u{uid}")
         with self.assertRaises(spawner_mod.CapacityError):
             sp.ensure(4, username="u4")
+
+    def test_concurrent_ensure_respects_max_containers(self):
+        sp = self.make()
+        self.docker.containers.delay = 0.03
+        barrier = threading.Barrier(6)
+        results = []
+        errors = []
+        lock = threading.Lock()
+
+        def worker(uid):
+            barrier.wait()
+            try:
+                res = sp.ensure(uid, username=f"u{uid}")
+                with lock:
+                    results.append(res)
+            except spawner_mod.CapacityError as e:
+                with lock:
+                    errors.append(e)
+
+        threads = [threading.Thread(target=worker, args=(i,)) for i in range(1, 7)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+
+        self.assertEqual(len(results), 3)
+        self.assertEqual(len(errors), 3)
+        self.assertEqual(len(self.docker.containers.items), 3)
+
+    def test_invalid_content_length_returns_400(self):
+        sp = self.make()
+        srv = spawner_mod.ThreadingHTTPServer(("127.0.0.1", 0), spawner_mod.make_handler(sp))
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        try:
+            conn = http.client.HTTPConnection("127.0.0.1", srv.server_port, timeout=3)
+            conn.request("POST", "/containers/1", body=b"{}", headers={"Content-Length": "nope"})
+            resp = conn.getresponse()
+            self.assertEqual(resp.status, 400)
+            conn.close()
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+    def test_spawner_secret_enforces_bearer_auth(self):
+        sp = self.make()
+        srv = spawner_mod.ThreadingHTTPServer(("127.0.0.1", 0), spawner_mod.make_handler(sp, spawner_secret="topsecret"))
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        try:
+            conn = http.client.HTTPConnection("127.0.0.1", srv.server_port, timeout=3)
+            conn.request("GET", "/healthz")
+            self.assertEqual(conn.getresponse().status, 200)
+
+            conn.request("POST", "/containers/1", body=b"{}")
+            self.assertEqual(conn.getresponse().status, 401)
+
+            conn.request("DELETE", "/containers/1", headers={"Authorization": "Bearer wrong"})
+            self.assertEqual(conn.getresponse().status, 401)
+
+            conn.request("POST", "/containers/1", body=b"{}", headers={"Authorization": "Bearer topsecret"})
+            self.assertEqual(conn.getresponse().status, 201)
+            conn.close()
+        finally:
+            srv.shutdown()
+            srv.server_close()
 
 
 if __name__ == "__main__":
