@@ -1,6 +1,6 @@
 # TinkerHub CTF - Challenge definitions for CTFd
 #
-# 18 challenges across 3 categories. This is the source of truth imported into
+# 24 challenges across 5 categories. This is the source of truth imported into
 # CTFd automatically by `../event.sh up` via `import_ctfd.py` (which substitutes
 # `<SERVER_IP>`, uploads attached files, and creates flags and tiered hints).
 # Can also be entered manually in CTFd's admin UI if preferred.
@@ -10,6 +10,8 @@
 #   value: points awarded for a correct flag
 #   flag: exact string participants submit (type: static, case-sensitive)
 #   hints: ordered list, each with its own unlock cost in points
+#   prepares_for: optional operation name; shown on the board as a small badge
+#                 and links the challenge to the matching Operation.
 
 challenges:
 
@@ -460,3 +462,225 @@ challenges:
           Crop out the QR code and scan it with any phone QR scanner app,
           or decode it with a tool/website that reads QR codes from an
           image file.
+
+  # ============================== PREREQUISITES ==============================
+  # Beginner skill-builders. They carry no story: the story lives only in
+  # operations.yml (the board's Operations section). Appended at the end so
+  # the board numbers of the challenges above stay the same.
+
+  - title: "The Agent's Cipher"
+    category: "Cryptography"
+    value: 75
+    prepares_for: "Opening Move"
+    flag: "flag{tw0_l4y3rs_0f_d1sgu1s3}"
+    description: |
+      A message was intercepted on TinkerCorp's internal network. Whoever
+      sent it wrapped it twice: first every letter was turned halfway
+      round the alphabet, then the result was packed up for sending. To
+      read it, unwrap it in reverse order.
+
+      File: `intercepted_transmission.txt`
+
+      Browser terminal: [Open your CLI workspace](http://<SERVER_IP>:7681/shell/) (files pre-loaded in `/challenges/`)
+    hints:
+      - cost: 0
+        content: >
+          The file is a wall of letters and numbers, sometimes ending in
+          `=`. That is not a secret code, it is a common way of packing text
+          so it travels safely, called Base64. Unpacking it is the first
+          step. The text you get will still look like nonsense: that is the
+          second wrap.
+      - cost: 0
+        content: >
+          Open CyberChef and paste the file in. Add the "From Base64"
+          operation first, then "ROT13" (it turns every letter 13 places,
+          which is halfway round the 26-letter alphabet). On the command
+          line, `base64 -d` unpacks and `tr` can swap letters.
+      - cost: 0
+        content: >
+          Run `base64 -d intercepted_transmission.txt | tr 'A-Za-z'
+          'N-ZA-Mn-za-m'`. The order matters: Base64 first, ROT13 second.
+          After the first step only, you will see `synt{...}`, which is
+          `flag{...}` still turned by 13.
+
+  - title: "Redacted"
+    category: "Web Exploitation"
+    value: 75
+    prepares_for: "Opening Move"
+    flag: "flag{bl4ck_b4rs_c0v3r_n0th1ng}"
+    description: |
+      A TinkerCorp dossier was leaked before it went to the shredder.
+      Most of it is blacked out. One of the black bars was done in a
+      hurry, and a black bar is not always the same as missing text. Read
+      the whole page, including the small print.
+
+      `http://<SERVER_IP>:5000/dossier`
+    hints:
+      - cost: 0
+        content: >
+          Some bars had their words deleted and replaced with block
+          characters. Others may only have the words painted black, like
+          using a black highlighter on paper. Painted-over words are still
+          there. The note at the bottom of the page says which section to
+          look at.
+      - cost: 0
+        content: >
+          Try to select the text under the bars with your mouse (click and
+          drag), or press Ctrl+A then Ctrl+C and paste into a text editor.
+          You can also view the page source with Ctrl+U.
+      - cost: 0
+        content: >
+          Drag your mouse across the black bar after "Night door code" in
+          section 3, or press Ctrl+U and search (Ctrl+F) for `flag{`.
+
+  - title: "The Logbook"
+    category: "Forensics"
+    value: 100
+    prepares_for: "Second Visitor"
+    flag: "flag{3am_l0g1ns_4r3_n3v3r_g00d}"
+    description: |
+      Someone broke into TinkerCorp's staff portal in the middle of the
+      night. You have one day of the portal's access log. Find the
+      intruder's login.
+
+      Each line is one request: who (IP address and username), when,
+      what they asked for, and the result code. TinkerCorp stamps every
+      successful login with a session tag that looks like a flag. Their
+      developers think this is hilarious. We do not. Only the intruder's
+      session tag is the real flag.
+
+      File: `tinkercorp_access.log`
+
+      Browser terminal: [Open your CLI workspace](http://<SERVER_IP>:7681/shell/) (files pre-loaded in `/challenges/`)
+    hints:
+      - cost: 0
+        content: >
+          A break-in rarely looks like a normal login. Think about who
+          normally logs in (office computers, during office hours) and look
+          for the odd one out: a strange time, an address from outside the
+          office, and many wrong passwords before one finally works. On
+          this portal, `POST /login` with result `401` means "wrong
+          password" and `302` means "logged in".
+      - cost: 0
+        content: >
+          You do not need to read 2,000 lines. `grep` keeps only the lines
+          that contain some text, for example `grep '" 401 '
+          tinkercorp_access.log` shows only failed logins. To count how
+          often each IP address appears, add `| awk '{print $1}' | sort |
+          uniq -c | sort -rn`.
+      - cost: 0
+        content: >
+          Run `grep '" 401 ' tinkercorp_access.log | awk '{print $1}' |
+          sort | uniq -c | sort -rn | head`. The address at the top is not
+          an office address. Now run `grep <that address>
+          tinkercorp_access.log` and read the `session=` tag on its `302`
+          login line.
+
+  - title: "Crack the Hash"
+    category: "Cryptography"
+    value: 100
+    prepares_for: "Second Visitor"
+    flag: "flag{stapl3rsaurus}"
+    description: |
+      A piece of TinkerCorp's password vault has leaked. The passwords
+      are not stored as plain text but as MD5 "fingerprints" (hashes).
+      Good news: they skipped the extra protection called a salt. Better
+      news: the list of words Otto from IT picks his passwords from leaked
+      too.
+
+      Find Otto's password and submit it wrapped as `flag{password}`.
+
+      File: `vault_dump.txt`
+      File: `wordlist.txt`
+      File: `hash_starter.py`
+
+      Browser terminal: [Open your CLI workspace](http://<SERVER_IP>:7681/shell/) (files pre-loaded in `/challenges/`)
+    hints:
+      - cost: 0
+        content: >
+          A hash is a one-way fingerprint: you cannot turn it back into
+          the password, but the same word always gives the same
+          fingerprint. So take each word from the list, make its
+          fingerprint, and see which one matches Otto's.
+      - cost: 0
+        content: >
+          The fingerprint type is MD5. You can test one word at a time in
+          CyberChef with the "MD5" operation, but with 200 words the
+          starter script is faster. It needs plain Python 3 and nothing
+          else. Fill in the one blank and run `python3 hash_starter.py`.
+      - cost: 0
+        content: >
+          In `hash_starter.py`, replace `____` with `word.encode()`
+          (MD5 works on bytes, and `.encode()` turns text into bytes).
+          Put the script in the same folder as `wordlist.txt` and run it.
+          Then submit `flag{` + the password + `}`.
+
+  - title: "Loose Lips"
+    category: "Forensics"
+    value: 100
+    prepares_for: "Second Visitor"
+    flag: "flag{g1t_n3v3r_f0rg3ts}"
+    description: |
+      A TinkerCorp developer once put the door controller's secrets into
+      their code project by mistake. A colleague spotted it and deleted
+      the file. Everyone relaxed. A copy of the whole project folder,
+      including the hidden `.git` folder that tracks its history, got out.
+
+      The secret is not in any file you can see now. Find it anyway.
+
+      File: `badge_service_repo.zip`
+
+      Browser terminal: [Open your CLI workspace](http://<SERVER_IP>:7681/shell/) (files pre-loaded in `/challenges/`)
+    hints:
+      - cost: 0
+        content: >
+          This project uses git, a tool that saves every version of every
+          file, like an endless "undo" history. Deleting a file only
+          removes it from the newest version. The older versions are still
+          inside the hidden `.git` folder.
+      - cost: 0
+        content: >
+          Unzip the file and open a terminal inside the `badge-service`
+          folder. `git log` lists every saved change (a "commit") with its
+          message. `git log -p` also shows exactly which lines each commit
+          added (`+`) or removed (`-`).
+      - cost: 0
+        content: >
+          Read the commit messages: one adds the door controller config,
+          a later one removes `secrets.env`. Run `git log -p` and search
+          for `DOOR_OVERRIDE_CODE`, or run `git log -p | grep flag`.
+
+  - title: "Locked Briefcase"
+    category: "Forensics"
+    value: 75
+    prepares_for: "Final Entry"
+    flag: "flag{d00r_numb3r_1s_n0t_4_p4ssw0rd}"
+    description: |
+      Dorian Vell, TinkerCorp's Head of Facilities, keeps a password
+      protected zip he calls his briefcase. A copy of it got out, along
+      with notes on everything on his desk. Do not guess and do not try
+      every password: Dorian has told you exactly how he picked it.
+
+      File: `locked_briefcase.zip`
+      File: `desk_note.txt`
+
+      Browser terminal: [Open your CLI workspace](http://<SERVER_IP>:7681/shell/) (files pre-loaded in `/challenges/`)
+    hints:
+      - cost: 0
+        content: >
+          People often build passwords from things about their own life:
+          a pet, a car, a birthday. Read `desk_note.txt` first. Dorian's
+          sticky note is the recipe, and the rest of the note gives you
+          the ingredients.
+      - cost: 0
+        content: >
+          You need two details from the note and must join them in the
+          order the sticky note says, all lowercase, no spaces. Then
+          open the zip with that password: `unzip locked_briefcase.zip`
+          asks for it, or use 7-Zip or your file manager's "Extract".
+      - cost: 0
+        content: >
+          First car: the photo caption names it (not his current car).
+          Office door number: the sign on his door (not his badge number).
+          Join them like `carnamenumber`, all lowercase, then read
+          `briefcase_contents.txt`.

@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block main %}
+<h1>TinkerHub CTF</h1>
+
+<section>
+  <h2>Prerequisites <span class="muted">— recommended for beginners</span></h2>
+  <p class="muted">One skill each. New to this? Start here. Stuck? Open the hints one at a time.</p>
+  {% for category, items in groups %}
+  <h3>{{ category }}</h3>
+  <div class="grid">
+    {% for number, c in items %}
+    <a class="card" href="/challenge/{{ number }}" data-id="{{ number }}" data-points="{{ c.value }}">
+      <strong>{{ c.title }}</strong>
+      <span class="muted">{{ c.value }} points</span>
+      {% if c.prepares_for %}<span class="badge">Prepares you for: {{ c.prepares_for }}</span>{% endif %}
+      <span class="done">✓ Solved</span>
+    </a>
+    {% endfor %}
+  </div>
+  {% endfor %}
+</section>
+
+<section>
+  <h2>Operations</h2>
+  <p class="muted">Longer missions that chain many skills. Open to everyone — played a CTF before? You can start here.</p>
+  <p><a class="button" href="/operations">Enter the Operations room →</a></p>
+</section>
+{% endblock %}

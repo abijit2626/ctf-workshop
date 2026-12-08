@@ -1,13 +1,19 @@
 # TinkerHub CTF - Full One-Day Event
 
-18 challenges across 3 rounds: Network Recon, Web Exploitation, and
-Steganography. Fully offline at runtime, Dockerized, self-testing.
+24 challenges across 5 categories: Network Recon, Web Exploitation,
+Steganography, Cryptography, and Forensics. Fully offline at runtime, Dockerized, self-testing.
 
 | Round | # | Notes |
 |---|---|---|
 | Network Recon | 4 | 1 marked stretch |
 | Web Exploitation | 9 | |
 | Steganography | 5 | 1 marked stretch |
+| Prerequisites | 6 | Beginner skill-builders: 2 Cryptography, 1 Web, 3 Forensics. No story. |
+
+Plus a story campaign, **Operations** (`/operations`): longer missions that
+chain these skills inside a fictional company. Both sets (four operations) are
+live, and operations are single-player. Story lives only in
+`ctfd-import/operations.yml`; the challenges stay story-free.
 
 Full challenge list, descriptions, point values, flags, and tiered hints are
 in `ctfd-import/challenges.yml`. Organizer solve-steps are in `ANSWERS.md`.
@@ -28,7 +34,7 @@ cd event
 ./event.sh up
 ```
 
-This generates `event/.env` secrets (if missing), creates `event/.data/mysql` (or `CTFD_DB_DIR`) for MariaDB persistence, starts all 7 services (`ctfd`, `db`, `cache`, `webapp`, `recon`, `shell-launcher`, `shell-spawner`), applies Linux bridge isolation rules (prompts for `sudo` once), runs automated checks across **all 18 flags**, prompts you for the CTFd admin password (and optional test `player` password), imports all 18 challenges + files with `<SERVER_IP>` filled in, and prints the exact IP/ports to give participants.
+This generates `event/.env` secrets (if missing), creates `event/.data/mysql` (or `CTFD_DB_DIR`) for MariaDB persistence, starts CTFd + MariaDB + Redis + `webapp` + `recon` + `board` (`:8001` Operations UI) + `corp/*` (`10021, 10080, 10022, 10090`) + `shell-launcher`/`shell-spawner`, applies Linux bridge isolation rules (prompts for `sudo` once), runs automated checks across **all 24 prerequisite flags + Operations Set 1 & 2**, prompts you for the CTFd admin password (and optional test `player` password), imports all 24 challenges + files with `<SERVER_IP>` filled in, and prints the exact IP/ports to give participants.
 
 Other commands:
 ```bash
@@ -43,8 +49,8 @@ Other commands:
 ## Putting it on the lab network (45+ participants)
 
 1. Connect the host laptop via **wired Ethernet** to the college lab switch/router (or an enterprise WiFi AP with **client isolation disabled**). Avoid Windows/phone/laptop WiFi hotspots — they cap clients (~8–15) and stall under 45 simultaneous `nmap` scans.
-2. Open the firewall for all 9 ports (`8000, 5000, 7681, 2121, 9200, 7331, 2100, 4444, 8080`) — **Linux host required** for browser terminal isolation (`ctf-lab-net` sets `enable_icc=false`, which relies on Linux `DOCKER-USER` rules; on macOS/Windows Docker Desktop, browser terminals will time out unless `enable_icc` is removed):
-   - Linux (ufw): `sudo ufw allow 8000/tcp 5000/tcp 7681/tcp 2121/tcp 9200/tcp 7331/tcp 2100/tcp 4444/tcp 8080/tcp`
+2. Open the firewall for all ports (`8000, 8001, 5000, 7681, 2121, 9200, 7331, 2100, 4444, 8080, 10021, 10080, 10022, 10090`) — **Linux host required** for browser terminal isolation (`ctf-lab-net` sets `enable_icc=false`, which relies on Linux `DOCKER-USER` rules; on macOS/Windows Docker Desktop, browser terminals will time out unless `enable_icc` is removed):
+   - Linux (ufw): `sudo ufw allow 8000/tcp 8001/tcp 5000/tcp 7681/tcp 2121/tcp 9200/tcp 7331/tcp 2100/tcp 4444/tcp 8080/tcp 10021/tcp 10080/tcp 10022/tcp 10090/tcp`
 3. Run `./event.sh up` - if the host IP changed since rehearsal, `import_ctfd.py` automatically patches every challenge description with the new LAN IP without wiping accounts or scores.
 
 **Design note on Round 1:** all recon challenges live on one target host
@@ -60,7 +66,9 @@ skills (port scanning, banner grabbing, protocol interaction).
 
 CTFd (`ctfd/ctfd:3.8.9`) runs inside `docker-compose.yml` backed by MariaDB (`db`) and Redis (`cache`) with 8 Gunicorn workers so 45+ concurrent registrations and submissions stay fast. MariaDB stores its data on the host at `event/.data/mysql` by default (override with `CTFD_DB_DIR=/path/to/dir ./event.sh up`), ignored by git, preserved across `down`/`reset`, and removed only on `wipe`.
 
-`ctfd-import/challenges.yml` is the single source of truth for all 18 challenges. `ctfd-import/import_ctfd.py` runs automatically during `./event.sh up` (or standalone via `python3 ctfd-import/import_ctfd.py <LAN_IP> http://localhost:8000`, requires `PyYAML`):
+The Operations campaign (`ctfd-import/operations.yml`) is served on `http://<ip>:8001/operations` via the `board` service (Set 1 *Infiltration* + Set 2 *Nightingale* against `corp-fileshare`, `corp-intranet`, `corp-ops`, and `corp-portal`).
+
+`ctfd-import/challenges.yml` is the single source of truth for all 24 prerequisite challenges. `ctfd-import/import_ctfd.py` runs automatically during `./event.sh up` (or standalone via `python3 ctfd-import/import_ctfd.py <LAN_IP> http://localhost:8000`, requires `PyYAML`):
 
 1. On first run, it prompts (hidden input) for your chosen CTFd `admin` password and initializes CTFd at `/setup`.
 2. On subsequent runs, it prompts for that password to log in and re-syncs existing challenges from `challenges.yml` (description with the current `<SERVER_IP>`, points, category, flag, hint text/cost) without touching users or solves. Stale static flags are deleted so a rotated flag stops being accepted; extra hints are left in place (deleting a hint would refund players' unlocks) and a warning is printed.
@@ -72,8 +80,8 @@ Logged-in CTFd participants can open `http://<ip>:7681/shell/` for a browser ter
 
 - Each CTFd account gets at most **one** locked-down container (`ctf-shell-<slug>-<user_id>-<6hex>`, non-root, read-only rootfs, `cap_drop=ALL`, `ttyd` locked behind a per-container random secret, 256 MB RAM, 0.5 CPU, 64 PIDs max, global cap 50) attached only to `ctf-lab-net` (`internal: true` — reaches `recon` and `webapp`, no LAN/internet egress and no access to MariaDB/Redis).
 - **`ctf-lab-net` (`br-ctf-lab`, `10.10.10.0/24`) IP layout & isolation:**
-  - `10.10.10.10` = `recon`, `10.10.10.11` = `webapp`, `10.10.10.12` = `shell-launcher`, `10.10.10.128/25` = student shells.
-  - On Linux hosts, `enable_icc=false` plus the `CTF-LAB-ISOLATION` chain (hooked into `DOCKER-USER` during `./event.sh up`, prompting once for `sudo`) allows student shells to reach only `10.10.10.10` and `10.10.10.11:5000`, and allows `10.10.10.12` to reach student `:7681` — dropping all student↔student and student→launcher traffic. Rules match strictly `-i br-ctf-lab -o br-ctf-lab` (never affect LAN ports or `ufw`/`firewalld`) and are removed by `./event.sh down`.
+  - `10.10.10.10` = `recon`, `10.10.10.11` = `webapp`, `10.10.10.12` = `shell-launcher`, `10.10.10.13` = `corp-fileshare` (`:10021`), `10.10.10.14` = `corp-intranet` (`:10080`), `10.10.10.15` = `corp-ops` (`:10022`), `10.10.10.16` = `corp-portal` (`:10090`), `10.10.10.128/25` = student shells.
+  - On Linux hosts, `enable_icc=false` plus the `CTF-LAB-ISOLATION` chain (hooked into `DOCKER-USER` during `./event.sh up`, prompting once for `sudo`) allows student shells to reach only `10.10.10.10`, `10.10.10.11:5000`, `10.10.10.13:10021`, `10.10.10.14:10080`, `10.10.10.15:10022`, and `10.10.10.16:10090`, and allows `10.10.10.12` to reach student `:7681` — dropping all student↔student and student→launcher traffic. Rules match strictly `-i br-ctf-lab -o br-ctf-lab` (never affect LAN ports or `ufw`/`firewalld`) and are removed by `./event.sh down`.
 - The LAN-facing `shell-launcher` runs non-root and read-only with **no** Docker socket mount and enforces same-origin `Origin` checks on WebSockets, `POST /shell/login`, and `POST /shell/stop`; only the internal-only `shell-spawner` (on `spawner-net`) touches `/var/run/docker.sock` and refuses any non-hardcoded container config.
 - **Inline `/shell/login`:** Logging in from `:7681/shell/` authenticates against CTFd server-side and redirects straight back to `/shell/` (instead of CTFd's `/challenges`). Rate-limited to 10 attempts/60s per `(IP, username)` + 120/60s per IP, and blocked with `403` from `10.10.10.0/24`.
 - Containers start on demand and are removed immediately on `exit`, closing the browser tab, or **Stop Terminal**; they are also reaped on CTFd sign-out, 15 minutes of inactivity, or 90 minutes max lifetime.
@@ -138,7 +146,7 @@ On campus WiFi or behind a single lab NAT router, **45–50 participants (and `l
 ## Pre-event testing checklist
 
 - [ ] While online, run `./event.sh prepare` to cache all container images (including `ctf-student-shell`).
-- [ ] `./event.sh up` passes `selftest.py`, prompts for your CTFd password, and imports all 18 challenges.
+- [ ] `./event.sh up` passes `selftest.py`, prompts for your CTFd password, and imports all 24 challenges.
 - [ ] From a **second device** on the same network (not the host laptop),
       confirm you can: `nmap` the host IP, `nc` into port 7331, load
       `http://<ip>:5000`, register/submit a test flag on `http://<ip>:8000`,
@@ -155,14 +163,18 @@ On campus WiFi or behind a single lab NAT router, **45–50 participants (and `l
 ```
 event/
 ├── event.sh                    # prepare / up / reset / wipe / test
-├── selftest.py                 # automated check of all 18 flags + CTFd
-├── docker-compose.yml          # recon + webapp + ctfd + mariadb + redis + shell-launcher/spawner
+├── selftest.py                 # automated check of all 24 flags, Operations & CTFd
+├── docker-compose.yml          # recon + webapp + ctfd + db + cache + board + corp/* + shell
+├── board/                      # Operations Set 1 & 2 board (:8001)
+├── corp/                       # Operations targets (fileshare, intranet, ops SSH, portal)
 ├── recon/                      # Round 1 target (6 TCP ports, stdlib only)
-├── webapp/                     # Round 2 Flask+Gunicorn app + stego files
+├── webapp/                     # Round 2 Flask+Gunicorn app + stego + prerequisite files
 ├── stego/                      # Round 3 file generator + decode tools
+├── spy/                        # Prerequisite file generator
 ├── shell/                      # Browser CLI workspace, unprivileged launcher, internal spawner
 ├── ctfd-import/
 │   ├── challenges.yml          # participant-facing text: descriptions + hints
+│   ├── operations.yml          # Operations Set 1 & 2 campaign
 │   └── import_ctfd.py          # interactive CTFd setup + challenge importer
 ├── ANSWERS.md                  # organizer-only: solve steps + flags
 └── README.md                   # this file

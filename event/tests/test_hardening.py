@@ -11,6 +11,7 @@ import _load
 
 dashboard = _load.load("ctf_dashboard", "dashboard.py")
 recon = _load.load("ctf_recon", "recon/service.py")
+fileshare = _load.load("ctf_corp_fileshare", "corp/fileshare/service.py")
 lan_ratelimit = _load.load("ctf_lan_ratelimit", "ctfd-plugins/lan_ratelimit/__init__.py")
 HAS_FLASK = importlib.util.find_spec("flask") is not None
 
@@ -168,6 +169,45 @@ class WebappHardeningTests(unittest.TestCase):
         self.assertIn(b"<b>hi</b>", xss.data)
         self.assertIn(webapp.FLAGS["ch9"], xss.headers.get("Set-Cookie", ""))
         self.assertNotIn("HttpOnly", xss.headers.get("Set-Cookie", ""))
+
+        intranet = _load.load("ctf_corp_intranet", "corp/intranet/app.py")
+        portal = _load.load("ctf_corp_portal", "corp/portal/app.py")
+        self.assertEqual(intranet.app.config["SESSION_COOKIE_NAME"], "intranet_session")
+        self.assertEqual(portal.app.config["SESSION_COOKIE_NAME"], "portal_session")
+
+
+class CorpFileshareHardeningTests(unittest.TestCase):
+    def test_fileshare_split_ip_limits_and_slow_drip_deadline(self):
+        self.assertGreaterEqual(fileshare.MAX_ACTIVE_PER_NAT_IP, 45)
+        self.assertEqual(fileshare._ip_limit("10.10.10.130"), fileshare.MAX_ACTIVE_PER_STUDENT_IP)
+        self.assertEqual(fileshare._ip_limit("127.0.0.1"), fileshare.MAX_ACTIVE_PER_NAT_IP)
+
+        with mock.patch.object(fileshare, "MAX_SESSION_SEC", 0.25):
+            srv = fileshare.ThreadingTCPServer(("127.0.0.1", 0), fileshare.FileShareHandler)
+            t = threading.Thread(target=srv.serve_forever, daemon=True)
+            t.start()
+            try:
+                t0 = time.monotonic()
+                s = socket.create_connection(("127.0.0.1", srv.server_address[1]), timeout=2)
+                s.settimeout(1.0)
+                s.recv(512)
+                closed = False
+                for _ in range(15):
+                    try:
+                        s.sendall(b"a")
+                    except OSError:
+                        closed = True
+                        break
+                    time.sleep(0.05)
+                if not closed:
+                    closed = s.recv(64) == b""
+                elapsed = time.monotonic() - t0
+                s.close()
+                self.assertTrue(closed)
+                self.assertLess(elapsed, 1.0)
+            finally:
+                srv.shutdown()
+                srv.server_close()
 
 
 class CTFdProxyHeaderFilterTests(unittest.TestCase):

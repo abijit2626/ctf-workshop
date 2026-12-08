@@ -97,10 +97,16 @@ print_cheatsheet() {
     echo " EVENT READY - give participants this:"
     echo "=================================================================="
     echo " CTFd scoreboard:               http://${ip}:8000"
+    echo " Operations board (Set 1 & 2):  http://${ip}:8001/operations"
     echo " Web portal + stego downloads:  http://${ip}:5000"
     echo " Browser terminal (CLI):        http://${ip}:7681/shell/"
     echo " Network Recon target:          10.10.10.10 (browser CLI) / ${ip} (LAN)"
     echo "   ports: 2121, 9200, 7331, 2100, 4444, 8080"
+    echo " Operations targets:            10.10.10.13..16 (CLI) / ${ip}"
+    echo "   corp file share (nc):        10.10.10.13:10021 / ${ip}:10021 (Set 1)"
+    echo "   corp intranet (web):         http://${ip}:10080  (CLI: 10.10.10.14:10080)"
+    echo "   ops server (ssh):            10.10.10.15:10022 / ${ip}:10022 (Set 2)"
+    echo "   Nightingale portal (web):    http://${ip}:10090  (CLI: 10.10.10.16:10090)"
     echo " Ops dashboard (local-only):    http://127.0.0.1:9090"
     if [ -n "$ctfd_pub" ] || [ -n "$portal_pub" ]; then
         echo "------------------------------------------------------------------"
@@ -169,7 +175,7 @@ lab_firewall() {
         echo "Warning: ctf-lab-net sets enable_icc=false; without Linux DOCKER-USER rules, browser terminals will time out." >&2
         return 0
     fi
-    if [ "$action" = "remove" ] && ! ip link show br-ctf-lab >/dev/null 2>&1; then
+    if [ "$action" = "remove" ] && ! ip link show br-ctf-lab >/dev/null 2>&1 && ! ip link show br-corp-ops >/dev/null 2>&1; then
         return 0
     fi
     local runner=(sudo bash -s -- "$action")
@@ -205,6 +211,10 @@ if [ "$action" = "apply" ]; then
     "$IPT" -A CTF-LAB-ISOLATION -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
     "$IPT" -A CTF-LAB-ISOLATION -s 10.10.10.128/25 -d 10.10.10.10 -j ACCEPT
     "$IPT" -A CTF-LAB-ISOLATION -s 10.10.10.128/25 -d 10.10.10.11 -p tcp --dport 5000 -j ACCEPT
+    "$IPT" -A CTF-LAB-ISOLATION -s 10.10.10.128/25 -d 10.10.10.13 -p tcp --dport 10021 -j ACCEPT
+    "$IPT" -A CTF-LAB-ISOLATION -s 10.10.10.128/25 -d 10.10.10.14 -p tcp --dport 10080 -j ACCEPT
+    "$IPT" -A CTF-LAB-ISOLATION -s 10.10.10.128/25 -d 10.10.10.15 -p tcp --dport 10022 -j ACCEPT
+    "$IPT" -A CTF-LAB-ISOLATION -s 10.10.10.128/25 -d 10.10.10.16 -p tcp --dport 10090 -j ACCEPT
     "$IPT" -A CTF-LAB-ISOLATION -s 10.10.10.12 -d 10.10.10.128/25 -p tcp --dport 7681 -j ACCEPT
     "$IPT" -A CTF-LAB-ISOLATION -j DROP
     if ! "$IPT" -C DOCKER-USER -i br-ctf-lab -o br-ctf-lab -j CTF-LAB-ISOLATION 2>/dev/null; then
@@ -220,7 +230,22 @@ if [ "$action" = "apply" ]; then
     if ! "$IPT" -C INPUT -i br-ctf-lab -j CTF-LAB-INPUT 2>/dev/null; then
         "$IPT" -I INPUT 1 -i br-ctf-lab -j CTF-LAB-INPUT
     fi
+    sysctl -qw net.ipv6.conf.br-corp-ops.disable_ipv6=1 2>/dev/null || true
+    "$IPT" -N CTF-OPS-EGRESS 2>/dev/null || true
+    "$IPT" -F CTF-OPS-EGRESS
+    "$IPT" -A CTF-OPS-EGRESS -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+    "$IPT" -A CTF-OPS-EGRESS -j DROP
+    if ! "$IPT" -C DOCKER-USER -i br-corp-ops -j CTF-OPS-EGRESS 2>/dev/null; then
+        "$IPT" -I DOCKER-USER 3 -i br-corp-ops -j CTF-OPS-EGRESS
+    fi
+    if ! "$IPT" -C INPUT -i br-corp-ops -j CTF-OPS-EGRESS 2>/dev/null; then
+        "$IPT" -I INPUT 2 -i br-corp-ops -j CTF-OPS-EGRESS
+    fi
 elif [ "$action" = "remove" ]; then
+    while "$IPT" -D INPUT -i br-corp-ops -j CTF-OPS-EGRESS 2>/dev/null; do :; done
+    while "$IPT" -D DOCKER-USER -i br-corp-ops -j CTF-OPS-EGRESS 2>/dev/null; do :; done
+    "$IPT" -F CTF-OPS-EGRESS 2>/dev/null || true
+    "$IPT" -X CTF-OPS-EGRESS 2>/dev/null || true
     while "$IPT" -D INPUT -i br-ctf-lab -j CTF-LAB-INPUT 2>/dev/null; do :; done
     "$IPT" -F CTF-LAB-INPUT 2>/dev/null || true
     "$IPT" -X CTF-LAB-INPUT 2>/dev/null || true
@@ -243,8 +268,8 @@ prepare() {
         echo "==> Pulling CTFd, MariaDB, and Redis images..."
         dc pull ctfd db cache
     fi
-    echo "==> Building recon, webapp, shell-launcher, and shell-spawner images..."
-    dc build recon webapp shell-launcher shell-spawner
+    echo "==> Building recon, webapp, board, corp targets, shell-launcher, and shell-spawner images..."
+    dc build recon webapp board corp-fileshare corp-intranet corp-ops corp-portal shell-launcher shell-spawner
     echo "==> Building per-student CLI workspace image..."
     docker build -t ctf-student-shell:latest -f shell/workspace/Dockerfile .
     echo "Offline cache ready. Run './event.sh up' on event day."
@@ -263,7 +288,7 @@ up() {
     echo "==> Starting containers (using cached/built images)..."
     dc up -d --remove-orphans
     lab_firewall apply
-    echo "==> Running self-test (18 flags across 3 rounds + CTFd)..."
+    echo "==> Running self-test (24 challenges + Operations + CTFd)..."
     if ! python3 selftest.py; then
         echo ""
         echo "Self-test FAILED - do not run the event yet. See failures above."
@@ -308,7 +333,7 @@ quick_tunnel() {
     echo "==> Starting stack with Cloudflare Quick Tunnels (no domain needed)..."
     docker compose -f docker-compose.yml -f docker-compose.quick-tunnel.yml up -d
     lab_firewall apply
-    echo "==> Running self-test (18 flags across 3 rounds + CTFd)..."
+    echo "==> Running self-test (24 challenges + Operations + CTFd)..."
     if ! python3 selftest.py; then
         echo ""
         echo "Self-test FAILED - do not run the event yet. See failures above."
@@ -340,8 +365,8 @@ down() {
 }
 
 reset() {
-    echo "==> Restarting recon and webapp (preserving CTFd scores)..."
-    dc restart recon webapp
+    echo "==> Restarting recon, webapp, and corp targets (preserving CTFd scores)..."
+    dc restart recon webapp corp-fileshare corp-intranet corp-ops corp-portal
     python3 selftest.py
     print_cheatsheet
 }

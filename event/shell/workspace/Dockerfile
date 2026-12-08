@@ -11,6 +11,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     python3 \
     python3-pil \
     nmap \
+    openssh-client \
+    git \
+    unzip \
     bash \
     ca-certificates \
     && rm -rf /var/lib/apt/lists/*
@@ -34,7 +37,7 @@ RUN chmod -R a-w /challenges \
        'export USER="${CTF_USER:-player}"' \
        'export LOGNAME="${CTF_USER:-player}"' \
        'export PS1="${USER}@\h:\w\$ "' \
-       'echo "TinkerHub CTF Workspace | Target IP: 10.10.10.10 | Challenge files: /challenges"' \
+       'echo "TinkerHub CTF Workspace | Recon: 10.10.10.10 | Corp Ops: 10.10.10.13-16 | Files: /challenges"' \
        > /etc/profile.d/ctf.sh
 
 USER player

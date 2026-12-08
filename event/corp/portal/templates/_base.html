@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}{% endblock %} · Nightingale</title>
+<style>
+  body { font-family: system-ui, sans-serif; background:#0f1420; color:#d8dee9; margin:0; }
+  header { background:#151c2c; padding:14px 22px; border-bottom:1px solid #26304a; display:flex; justify-content:space-between; }
+  header strong { letter-spacing:3px; }
+  main { max-width:760px; margin:28px auto; padding:0 18px; }
+  .card { background:#151c2c; border:1px solid #26304a; border-radius:8px; padding:18px 22px; margin-bottom:18px; }
+  .stamp { color:#e06c75; border:2px solid #e06c75; display:inline-block; padding:2px 10px; letter-spacing:2px; font-weight:700; }
+  .redact { background:#000; color:#000; border-radius:2px; cursor:help; word-break:break-all; }
+  table { width:100%; border-collapse:collapse; }
+  td, th { text-align:left; padding:6px 8px; border-bottom:1px solid #26304a; }
+  input { padding:8px; margin:4px 0 12px; width:100%; box-sizing:border-box; }
+  button { padding:8px 16px; }
+  .err { color:#e06c75; } .muted { color:#8a93a8; font-size:14px; }
+  a { color:#88c0d0; }
+</style>
+</head>
+<body>
+<header><strong>PROJECT NIGHTINGALE</strong><span>{% block nav %}{% endblock %}</span></header>
+<main>{% block main %}{% endblock %}</main>
+</body>
+</html>

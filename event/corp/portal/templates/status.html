@@ -1,0 +1,37 @@
+{% extends "_base.html" %}
+{% block title %}Programme status{% endblock %}
+{% block nav %}<a href="/logout">Sign out</a>{% endblock %}
+{% block main %}
+<div class="card">
+  <p class="stamp">CLASSIFIED</p>
+  <h1>Programme status</h1>
+  <p class="muted">Sensitive details redacted automatically by RedactPro 2.1 (free trial).</p>
+</div>
+
+<div class="card">
+  <h2>1. Overview</h2>
+  <p>Project Nightingale is on schedule. The launch date is
+    <span class="redact" title="[removed]">████████████</span> and the product is
+    <span class="redact" title="[removed]">█████████████████████</span>.</p>
+  <p>Budget: <span class="redact" title="[removed]">████████</span>. Biryani budget: separate line, do not ask.</p>
+</div>
+
+<div class="card">
+  <h2>2. Workstreams</h2>
+  <table>
+    <tr><th>Workstream</th><th>Owner</th><th>Status</th></tr>
+    <tr><td>Hardware</td><td><span class="redact" title="[removed]">██████</span></td><td>Not applicable (see memo)</td></tr>
+    <tr><td>Portal</td><td>Arjun Menon</td><td>Live</td></tr>
+    <tr><td>Listening</td><td><span class="redact" title="[removed]">████████</span></td><td>Ongoing</td></tr>
+  </table>
+</div>
+
+<div class="card">
+  <h2>3. The memo</h2>
+  <p>The Nightingale memo is kept in the briefcase:
+    <span class="redact" title="briefcase.zip is in /srv/nightingale/ on the ops server. Keyholder notes are in /srv/nightingale/keys/. Audit ref {{ flag }}">██████████████████████████████████████</span>.
+    Keyholders each have a note explaining the password. Notes are private.</p>
+</div>
+
+<p class="muted">RedactPro 2.1 trial: redacted text is kept for "undo" support.</p>
+{% endblock %}
