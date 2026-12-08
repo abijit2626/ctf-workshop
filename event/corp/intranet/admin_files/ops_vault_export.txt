@@ -1,0 +1,14 @@
+TinkerCorp Ops Gateway - account export
+Exported by: arjun.menon (IT)
+Format: username:md5(password)
+Salt: none. (Ticket #4502 "add salt" - status: later.)
+
+Staff accounts have their own strong passwords. The service account is
+reset by script, so its password is always taken from the approved list
+on the corporate file share (ops_password_policy.txt).
+
+arjun.menon:96616bd6f84d6827a2b2318792651e73
+ravi.ops:2f53c4e980c16d608fb185ff41693617
+bhavana.ops:655e1e74ab8e302ff58c30248bbf593e
+sanjay.thampi:cc476a3a89ae6ada7fe000fbdd9c6b53
+nightjar:4ea8829561e969a8cbbd53daeb1709eb

@@ -1,0 +1,46 @@
+{% extends "_base.html" %}
+{% block title %}My Profile{% endblock %}
+{% block nav %}Signed in as {{ user }} · <a href="/helpdesk">Helpdesk</a> · <a href="/logout">Log out</a>{% endblock %}
+{% block main %}
+<h1>My Profile</h1>
+<div class="card" id="profile" data-id="{{ account.id }}">
+  <p>Loading your profile…</p>
+</div>
+
+{% if account.role == "admin" %}
+<div class="card">
+  <p class="ok"><strong>Administrator access granted.</strong></p>
+  <p>Welcome back, admin. Reminder: the <strong>ops server</strong> rotation
+     starts tonight. Credentials for it are handed out per analyst — that is
+     the next operation.</p>
+  <p>Access token: <code>{{ flag }}</code></p>
+  <h3>IT admin tools</h3>
+  <ul>
+    <li><a href="/admin/files/ops_gateway.log">Ops gateway access log</a> (yesterday). Security
+        flagged "something odd overnight". Nobody has looked yet.</li>
+    <li><a href="/admin/files/ops_vault_export.txt">Ops gateway account export</a></li>
+  </ul>
+  <p class="muted">Ops server: SSH on port 10022, same host as this intranet (lab address 10.10.10.20).</p>
+</div>
+{% else %}
+<div class="card">
+  <p class="ok">You're in. Act bored, blend in.</p>
+  <p>Welcome token: <code>{{ flag }}</code></p>
+</div>
+{% endif %}
+
+<script>
+  // The profile card is filled in after load from the employee API.
+  const card = document.getElementById("profile");
+  fetch(`/api/employees/${card.dataset.id}`)
+    .then((r) => r.json())
+    .then((e) => {
+      card.innerHTML =
+        `<p><strong>${e.name}</strong> — ${e.title}, ${e.dept}</p>` +
+        `<p>Username: <code>${e.username}</code> · ID: ${e.id}</p>` +
+        `<p><img src="${e.photo}" alt="profile photo" width="120" height="120" style="border-radius:8px"></p>` +
+        `<p>${e.note}</p>`;
+    })
+    .catch(() => { card.innerHTML = "<p class='err'>Could not load profile.</p>"; });
+</script>
+{% endblock %}

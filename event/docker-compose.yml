@@ -38,6 +38,112 @@ services:
       lab-net:
         ipv4_address: 10.10.10.11
 
+  # --- Operations (story campaign) targets: one "corp host" at 10.10.10.20 ---
+  # corp-fileshare owns the network namespace and the other three join it, so
+  # the file share, intranet, ops server and Nightingale portal all answer on
+  # the same address, like one real server (the story relies on that).
+  # The corp host sits ONLY on the internal lab network: the ops server hands
+  # players a real shell, so it must have no route to the internet or the LAN.
+  # Browser terminals reach it directly; corp-gateway publishes its ports for
+  # LAN players, the self-test and the tunnels.
+  corp-fileshare:
+    build: ./corp/fileshare
+    hostname: ops-01
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 128m
+    pids_limit: 256
+    networks:
+      lab-net:
+        ipv4_address: 10.10.10.20
+
+  corp-intranet:
+    build: ./corp/intranet
+    network_mode: "service:corp-fileshare"
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    pids_limit: 256
+    depends_on:
+      - corp-fileshare
+
+  corp-portal:
+    build: ./corp/portal
+    network_mode: "service:corp-fileshare"
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 128m
+    pids_limit: 128
+    depends_on:
+      - corp-fileshare
+
+  # Shared by every player (one read-only account), so it runs read-only with
+  # small limits: players can look around but not change anything.
+  corp-ops:
+    build: ./corp/ops
+    network_mode: "service:corp-fileshare"
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /run:mode=755,size=8m
+      - /tmp:mode=1733,size=16m
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETUID
+      - SETGID
+      - SYS_CHROOT
+      - KILL
+      - AUDIT_WRITE
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    pids_limit: 512
+    depends_on:
+      - corp-fileshare
+
+  # Plain TCP relay (nginx stream) from the host's ports to the corp host.
+  corp-gateway:
+    image: nginx:alpine
+    restart: unless-stopped
+    user: "101:101"
+    entrypoint: ["nginx", "-g", "daemon off;"]
+    read_only: true
+    tmpfs:
+      - /tmp:size=1m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 64m
+    pids_limit: 64
+    volumes:
+      - ./corp/gateway/nginx.conf:/etc/nginx/nginx.conf:ro
+    ports:
+      - "10021:10021"
+      - "10022:10022"
+      - "10080:10080"
+      - "10090:10090"
+    networks:
+      default:
+      lab-net:
+        ipv4_address: 10.10.10.13
+    depends_on:
+      - corp-fileshare
+
   ctfd:
     image: ctfd/ctfd:latest
     restart: unless-stopped

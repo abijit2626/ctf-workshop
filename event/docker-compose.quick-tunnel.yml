@@ -50,3 +50,34 @@ services:
       - default
     depends_on:
       - webapp
+
+  # Operations (story) websites: the staff intranet and the Nightingale portal.
+  tunnel-intranet:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 128m
+    command: tunnel --no-autoupdate --url http://corp-gateway:10080
+    networks:
+      - default
+    depends_on:
+      - corp-gateway
+
+  tunnel-nightingale:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 128m
+    command: tunnel --no-autoupdate --url http://corp-gateway:10090
+    networks:
+      - default
+    depends_on:
+      - corp-gateway

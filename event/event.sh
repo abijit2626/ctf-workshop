@@ -18,6 +18,13 @@ start_podman_socket_if_needed() {
 
 lan_ip() {
     local ip
+    # PUBLIC_HOST (env or .env) overrides auto-detection, e.g. a cloud
+    # server's public IP or DNS name when running without a tunnel.
+    ip="$(env_val PUBLIC_HOST)"
+    if [ -n "$ip" ]; then
+        echo "$ip"
+        return 0
+    fi
     ip="$(ip route get 1.1.1.1 2>/dev/null | awk '{for (i=1;i<=NF;i++) if ($i=="src") print $(i+1)}' || true)"
     if [ -z "$ip" ]; then
         ip="$(ip -4 -o addr show scope global 2>/dev/null | awk 'NR==1 {split($4,a,"/"); print a[1]}' || true)"
@@ -64,11 +71,13 @@ EOF
 }
 
 print_cheatsheet() {
-    local ip ctfd_pub portal_pub shell_pub
+    local ip ctfd_pub portal_pub shell_pub intranet_pub nightingale_pub
     ip="$(lan_ip)"
     ctfd_pub="$(env_val CTFD_PUBLIC_URL)"
     portal_pub="$(env_val PORTAL_PUBLIC_URL)"
     shell_pub="$(env_val SHELL_PUBLIC_URL)"
+    intranet_pub="$(env_val INTRANET_PUBLIC_URL)"
+    nightingale_pub="$(env_val NIGHTINGALE_PUBLIC_URL)"
     echo ""
     echo "=================================================================="
     echo " EVENT READY - give participants this:"
@@ -78,11 +87,16 @@ print_cheatsheet() {
     echo " Browser terminal (CLI):        http://${ip}:7681/shell/"
     echo " Network Recon target:          10.10.10.10 (browser CLI) / ${ip} (LAN)"
     echo "   ports: 2121, 9200, 7331, 2100, 4444, 8080"
+    echo " Operations corp host:          10.10.10.20 (browser CLI) / ${ip} (LAN)"
+    echo "   file share 10021, ops SSH 10022"
+    echo "   intranet http://${ip}:10080   Nightingale http://${ip}:10090"
     echo " Ops dashboard (local-only):    http://127.0.0.1:9090"
     if [ -n "$ctfd_pub" ] || [ -n "$portal_pub" ]; then
         echo "------------------------------------------------------------------"
         [ -n "$ctfd_pub" ] && echo " Public CTFd (Cloudflare):      ${ctfd_pub%/}"
         [ -n "$portal_pub" ] && echo " Public Portal (Cloudflare):    ${portal_pub%/}"
+        [ -n "$intranet_pub" ] && echo " Public Intranet (Cloudflare):  ${intranet_pub%/}"
+        [ -n "$nightingale_pub" ] && echo " Public Nightingale (Cloudflare): ${nightingale_pub%/}"
         if [ -n "$shell_pub" ]; then
             echo " Public Terminal (Cloudflare):  ${shell_pub%/}/"
         elif [ -n "$ctfd_pub" ]; then
@@ -180,6 +194,11 @@ if [ "$action" = "apply" ]; then
     "$IPT" -A CTF-LAB-ISOLATION -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
     "$IPT" -A CTF-LAB-ISOLATION -s 10.10.10.128/25 -d 10.10.10.10 -j ACCEPT
     "$IPT" -A CTF-LAB-ISOLATION -s 10.10.10.128/25 -d 10.10.10.11 -p tcp --dport 5000 -j ACCEPT
+    # Operations corp host (file share, ops SSH, intranet, Nightingale portal):
+    # reachable from student shells and from corp-gateway, and it can start
+    # nothing itself (the ops server gives players a shell).
+    "$IPT" -A CTF-LAB-ISOLATION -s 10.10.10.128/25 -d 10.10.10.20 -p tcp -m multiport --dports 10021,10022,10080,10090 -j ACCEPT
+    "$IPT" -A CTF-LAB-ISOLATION -s 10.10.10.13 -d 10.10.10.20 -p tcp -m multiport --dports 10021,10022,10080,10090 -j ACCEPT
     "$IPT" -A CTF-LAB-ISOLATION -s 10.10.10.12 -d 10.10.10.128/25 -p tcp --dport 7681 -j ACCEPT
     "$IPT" -A CTF-LAB-ISOLATION -j DROP
     if ! "$IPT" -C DOCKER-USER -i br-ctf-lab -o br-ctf-lab -j CTF-LAB-ISOLATION 2>/dev/null; then
@@ -198,14 +217,14 @@ prepare() {
     ensure_env
     mkdir -p "$(db_dir)"
     if [ -n "$(env_val CLOUDFLARE_TUNNEL_TOKEN)" ]; then
-        echo "==> Pulling CTFd, MariaDB, Redis, and Cloudflared images..."
-        dc pull ctfd db cache cloudflared
+        echo "==> Pulling CTFd, MariaDB, Redis, nginx, and Cloudflared images..."
+        dc pull ctfd db cache corp-gateway cloudflared
     else
-        echo "==> Pulling CTFd, MariaDB, and Redis images..."
-        dc pull ctfd db cache
+        echo "==> Pulling CTFd, MariaDB, Redis, and nginx images..."
+        dc pull ctfd db cache corp-gateway
     fi
-    echo "==> Building recon, webapp, shell-launcher, and shell-spawner images..."
-    dc build recon webapp shell-launcher shell-spawner
+    echo "==> Building recon, webapp, corp (Operations), shell-launcher, and shell-spawner images..."
+    dc build recon webapp corp-fileshare corp-intranet corp-portal corp-ops shell-launcher shell-spawner
     echo "==> Building per-student CLI workspace image..."
     docker build -t ctf-student-shell:latest -f shell/workspace/Dockerfile .
     echo "Offline cache ready. Run './event.sh up' on event day."
@@ -224,7 +243,7 @@ up() {
     echo "==> Starting containers (using cached/built images)..."
     dc up -d
     lab_firewall apply
-    echo "==> Running self-test (18 flags across 3 rounds + CTFd)..."
+    echo "==> Running self-test (practice challenges, Operations, CTFd)..."
     if ! python3 selftest.py; then
         echo ""
         echo "Self-test FAILED - do not run the event yet. See failures above."
@@ -236,6 +255,7 @@ up() {
     portal_pub="$(env_val PORTAL_PUBLIC_URL)"
     shell_pub="$(env_val SHELL_PUBLIC_URL)"
     CTFD_PUBLIC_URL="$ctfd_pub" PORTAL_PUBLIC_URL="$portal_pub" SHELL_PUBLIC_URL="$shell_pub" \
+    INTRANET_PUBLIC_URL="$(env_val INTRANET_PUBLIC_URL)" NIGHTINGALE_PUBLIC_URL="$(env_val NIGHTINGALE_PUBLIC_URL)" \
         python3 ctfd-import/import_ctfd.py "$ip" "http://localhost:8000"
     start_dashboard_bg
     print_cheatsheet
@@ -257,7 +277,7 @@ wait_quick_tunnel_url() {
 }
 
 quick_tunnel() {
-    local ip ctf_url portal_url
+    local ip ctf_url portal_url intranet_url nightingale_url
     ip="$(lan_ip)"
     start_podman_socket_if_needed
     ensure_env
@@ -269,7 +289,7 @@ quick_tunnel() {
     echo "==> Starting stack with Cloudflare Quick Tunnels (no domain needed)..."
     docker compose -f docker-compose.yml -f docker-compose.quick-tunnel.yml up -d
     lab_firewall apply
-    echo "==> Running self-test (18 flags across 3 rounds + CTFd)..."
+    echo "==> Running self-test (practice challenges, Operations, CTFd)..."
     if ! python3 selftest.py; then
         echo ""
         echo "Self-test FAILED - do not run the event yet. See failures above."
@@ -285,11 +305,21 @@ quick_tunnel() {
         echo "ERROR: Could not read URL from tunnel-portal logs. Check: docker compose -f docker-compose.yml -f docker-compose.quick-tunnel.yml logs tunnel-portal" >&2
         exit 1
     }
+    intranet_url="$(wait_quick_tunnel_url tunnel-intranet)" || {
+        echo "ERROR: Could not read URL from tunnel-intranet logs. Check: docker compose -f docker-compose.yml -f docker-compose.quick-tunnel.yml logs tunnel-intranet" >&2
+        exit 1
+    }
+    nightingale_url="$(wait_quick_tunnel_url tunnel-nightingale)" || {
+        echo "ERROR: Could not read URL from tunnel-nightingale logs. Check: docker compose -f docker-compose.yml -f docker-compose.quick-tunnel.yml logs tunnel-nightingale" >&2
+        exit 1
+    }
     echo "==> Setting up / syncing CTFd challenges for ${ctf_url}..."
     CTFD_PUBLIC_URL="$ctf_url" PORTAL_PUBLIC_URL="$portal_url" \
+    INTRANET_PUBLIC_URL="$intranet_url" NIGHTINGALE_PUBLIC_URL="$nightingale_url" \
         python3 ctfd-import/import_ctfd.py "$ip" "http://localhost:8000"
     start_dashboard_bg
-    CTFD_PUBLIC_URL="$ctf_url" PORTAL_PUBLIC_URL="$portal_url" print_cheatsheet
+    CTFD_PUBLIC_URL="$ctf_url" PORTAL_PUBLIC_URL="$portal_url" \
+    INTRANET_PUBLIC_URL="$intranet_url" NIGHTINGALE_PUBLIC_URL="$nightingale_url" print_cheatsheet
 }
 
 down() {
@@ -301,8 +331,11 @@ down() {
 }
 
 reset() {
-    echo "==> Restarting recon and webapp (preserving CTFd scores)..."
+    echo "==> Restarting recon, webapp and the corp host (preserving CTFd scores)..."
     dc restart recon webapp
+    # The corp services share corp-fileshare's network namespace, so they are
+    # recreated together (restarting only one would leave the others offline).
+    dc up -d --force-recreate corp-fileshare corp-intranet corp-portal corp-ops corp-gateway
     python3 selftest.py
     print_cheatsheet
 }

@@ -34,8 +34,12 @@ HTTP_TARGETS = (
     ("webapp", "http://127.0.0.1:5000/"),
     ("ctfd", "http://127.0.0.1:8000/"),
     ("shell-launcher", "http://127.0.0.1:7681/healthz"),
+    ("corp-intranet", "http://127.0.0.1:10080/"),
+    ("corp-portal", "http://127.0.0.1:10090/"),
 )
 RECON_PORTS = (2100, 2121, 4444, 7331, 8080, 9200)
+# Operations corp host (via corp-gateway): file share banner, ops SSH banner.
+CORP_TCP_PORTS = (10021, 10022)
 
 _job_lock = threading.Lock()
 _job = {
@@ -107,7 +111,7 @@ def _probe_http(name, url):
         }
 
 
-def _probe_tcp(port):
+def _probe_tcp(port, prefix="recon"):
     t0 = time.perf_counter()
     try:
         with socket.create_connection(("127.0.0.1", port), timeout=1.5) as s:
@@ -121,7 +125,7 @@ def _probe_tcp(port):
         ok = False
         detail = str(e)[:80]
     return {
-        "name": f"recon:{port}",
+        "name": f"{prefix}:{port}",
         "ok": ok,
         "latency_ms": round((time.perf_counter() - t0) * 1000.0, 1),
         "detail": detail,
@@ -129,9 +133,10 @@ def _probe_tcp(port):
 
 
 def probe_services():
-    with ThreadPoolExecutor(max_workers=9) as pool:
+    with ThreadPoolExecutor(max_workers=13) as pool:
         futs = [pool.submit(_probe_http, name, url) for name, url in HTTP_TARGETS]
         futs += [pool.submit(_probe_tcp, port) for port in RECON_PORTS]
+        futs += [pool.submit(_probe_tcp, port, "corp") for port in CORP_TCP_PORTS]
         return [f.result() for f in futs]
 
 
@@ -324,7 +329,7 @@ HTML_PAGE = """<!doctype html>
 </header>
 <main>
   <div class="kpis">
-    <div class="card"><div class="kpi-label">Services Healthy</div><div class="kpi-val" id="k-svc">-</div><div class="kpi-sub">webapp + ctfd + shell + 6 recon</div></div>
+    <div class="card"><div class="kpi-label">Services Healthy</div><div class="kpi-val" id="k-svc">-</div><div class="kpi-sub">webapp + ctfd + shell + 6 recon + 4 corp</div></div>
     <div class="card"><div class="kpi-label">Active Student Shells</div><div class="kpi-val" id="k-shells">-</div><div class="kpi-sub">max 50 concurrent workspaces</div></div>
     <div class="card"><div class="kpi-label">Host Available RAM</div><div class="kpi-val" id="k-mem">-</div><div class="kpi-sub" id="k-load">load: -</div></div>
     <div class="card"><div class="kpi-label">Lab Isolation Bridge</div><div class="kpi-val" id="k-bridge">-</div><div class="kpi-sub">br-ctf-lab (10.10.10.0/24)</div></div>
