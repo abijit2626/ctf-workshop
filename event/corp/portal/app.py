@@ -10,12 +10,13 @@ Nothing else here is meant to be vulnerable.
 """
 import hmac
 import os
+import secrets
 
 from flask import Flask, redirect, render_template, request, session, url_for
 
 app = Flask(__name__)
-# Session-signing key for this offline training target only. Not a secret.
-app.secret_key = "tinkercorp-nightingale-portal-offline-ctf"
+# Random per start, so a session cookie cannot be forged from the public repo.
+app.secret_key = secrets.token_hex(32)
 
 PORTAL_USER = "nightjar"
 PORTAL_PW = "Quiet-Wings-2026"

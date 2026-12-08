@@ -303,6 +303,14 @@ It holds no state, so `docker compose restart corp-ops` resets it instantly.
 Players cannot change files or the shared password. They can create files in
 `/tmp` but cannot list it.
 
+Known limits of one shared account (tested with 45 logins at once):
+- Everyone is the same Linux user, so one player can end everyone's sessions
+  (`pkill -u nightjar`) or see other players' commands with `ps`. Players
+  just log in again; nothing is lost because the box holds no state. Ask the
+  room not to do it. The full fix is a separate ops server per player.
+- Each SSH session uses a few MB; 45 players used about 120 MB of the 512 MB
+  limit and 133 of 512 processes.
+
 ---
 
 ## Full verification in one command

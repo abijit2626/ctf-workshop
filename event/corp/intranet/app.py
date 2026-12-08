@@ -16,6 +16,7 @@ Flags are embedded where players discover them. The board checks flags and
 reveals story fragments; this app never prints a fragment.
 """
 import os
+import secrets
 import sqlite3
 
 from flask import (Flask, abort, g, redirect, render_template, request,
@@ -34,7 +35,9 @@ FLAG_ADMIN = "flag{n1ght_sh1ft_cl0ck3d_0ut}"       # Op2 S4 (Arjun logs in)
 ARJUN_TEMP_PW = "Helpdesk-Temp-4471"
 
 app = Flask(__name__)
-app.secret_key = "tinkercorp-intranet-offline-ctf"  # offline CTF only, not a secret
+# Random per start: the repo is public, so a fixed key would let anyone forge
+# a session cookie and skip straight to the admin account.
+app.secret_key = secrets.token_hex(32)
 
 # Logins that work. Every other employee "changed their password", so their
 # default Tinker@<id> is rejected; only Divya's default still works.

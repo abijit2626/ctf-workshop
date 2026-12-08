@@ -45,8 +45,8 @@ services:
       - /tmp:mode=1733,size=16m
     security_opt:
       - no-new-privileges:true
-    pids_limit: 256
-    mem_limit: 256m
+    pids_limit: 512
+    mem_limit: 512m
 
   corp-portal:
     build: ./corp/portal
