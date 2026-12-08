@@ -185,9 +185,10 @@ def http_over_socket(port, host_header):
 
 def main():
     print("=== Waiting for services ===")
+    http_probe = b"GET / HTTP/1.1\r\nHost: probe\r\n\r\n"
     check("webapp reachable", wait_for_web())
     check("CTFd reachable", wait_for_ctfd())
-    check("board (8001) reachable", wait_for_port(8001))
+    check("board (8001) reachable", wait_for_port(8001, probe=http_probe))
     check("shell launcher reachable", wait_for_shell())
     req = urllib.request.Request(SHELL_BASE + "/shell/")
     req.add_header("Cookie", "role=user")
@@ -201,12 +202,12 @@ def main():
     except Exception as e:
         check("shell launcher prompts login on non-CTFd cookie", False, str(e))
     for port in (2121, 9200, 7331, 2100, 4444, 8080):
-        probe = b"GET / HTTP/1.1\r\nHost: probe\r\n\r\n" if port == 8080 else None
+        probe = http_probe if port == 8080 else None
         check(f"recon port {port} reachable", wait_for_port(port, probe=probe))
     check("corp file share (10021) reachable", wait_for_port(10021))
-    check("corp intranet (10080) reachable", wait_for_port(10080))
+    check("corp intranet (10080) reachable", wait_for_port(10080, probe=http_probe))
     check("corp ops server (10022) reachable", wait_for_port(10022))
-    check("corp Nightingale portal (10090) reachable", wait_for_port(10090))
+    check("corp Nightingale portal (10090) reachable", wait_for_port(10090, probe=http_probe))
 
     print("\n=== Network Recon ===")
     banner = raw_tcp_exchange(7331, [])
@@ -571,11 +572,17 @@ def main():
 
         # Op2 S2: EXIF on the admin photo
         photo = urllib.request.urlopen(INTRA + "/intranet-static/photos/2041.jpg", timeout=5).read()
-        tmp = "/tmp/_selftest_selfie.jpg"
-        with open(tmp, "wb") as f:
-            f.write(photo)
-        exif = subprocess.run(["exiftool", tmp], capture_output=True, text=True).stdout
-        check("admin selfie EXIF leaks the ticket + flag", "4471" in exif and "flag{3x1f_s3lf13_l34ks}" in exif)
+        if shutil.which("exiftool"):
+            with tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as tf:
+                tf.write(photo)
+                tmp = tf.name
+            try:
+                exif_text = subprocess.run(["exiftool", tmp], capture_output=True, text=True).stdout
+            finally:
+                os.unlink(tmp)
+        else:
+            exif_text = photo.decode("latin-1")
+        check("admin selfie EXIF leaks the ticket + flag", "4471" in exif_text and "flag{3x1f_s3lf13_l34ks}" in exif_text)
 
         # Op2 S3: SQLi in the helpdesk
         scoped = get(divya, "/helpdesk?" + urllib.parse.urlencode({"q": "laptop"}))

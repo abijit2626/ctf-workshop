@@ -11,7 +11,6 @@ COPY start-ops.sh /usr/local/bin/start-ops
 # setup.sh builds the git history and the briefcase, then the plain memo is
 # deleted in the same layer, so it never exists in the final image.
 RUN sh /build/setup.sh && rm -rf /build \
- && printf 'nightjar hard nproc 256\nnightjar soft nproc 128\n' > /etc/security/limits.d/nightjar.conf \
  && printf '[safe]\n\tdirectory = *\n' > /etc/gitconfig \
  && ssh-keygen -A \
  && rm -f /etc/update-motd.d/* \
