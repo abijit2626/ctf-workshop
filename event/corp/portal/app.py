@@ -16,7 +16,7 @@ from flask import Flask, redirect, render_template, request, session, url_for
 
 app = Flask(__name__)
 app.config["SESSION_COOKIE_NAME"] = "portal_session"
-app.secret_key = os.environ.get("PORTAL_SECRET_KEY") or secrets.token_hex(24)
+app.secret_key = os.environ.get("PORTAL_SECRET_KEY") or secrets.token_hex(32)
 
 PORTAL_USER = "nightjar"
 PORTAL_PW = "Quiet-Wings-2026"

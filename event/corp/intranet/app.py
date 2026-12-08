@@ -36,7 +36,7 @@ ARJUN_TEMP_PW = "Helpdesk-Temp-4471"
 
 app = Flask(__name__)
 app.config["SESSION_COOKIE_NAME"] = "intranet_session"
-app.secret_key = os.environ.get("INTRANET_SECRET_KEY") or secrets.token_hex(24)
+app.secret_key = os.environ.get("INTRANET_SECRET_KEY") or secrets.token_hex(32)
 
 # Logins that work. Every other employee "changed their password", so their
 # default Tinker@<id> is rejected; only Divya's default still works.
