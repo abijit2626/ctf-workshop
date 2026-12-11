@@ -39,7 +39,7 @@ services:
         ipv4_address: 10.10.10.11
 
   ctfd:
-    image: ctfd/ctfd:latest
+    image: ctfd/ctfd:3.8.9
     restart: unless-stopped
     ports:
       - "8000:8000"
@@ -57,6 +57,8 @@ services:
     networks:
       - default
       - ctfd-net
+    mem_limit: 1024m
+    pids_limit: 256
     depends_on:
       db:
         condition: service_healthy
@@ -67,7 +69,7 @@ services:
     image: mariadb:10.11
     restart: unless-stopped
     environment:
-      - MYSQL_ROOT_PASSWORD=${CTFD_DB_PASSWORD}
+      - MYSQL_ROOT_PASSWORD=${CTFD_DB_ROOT_PASSWORD:-${CTFD_DB_PASSWORD}}
       - MYSQL_USER=ctfd
       - MYSQL_PASSWORD=${CTFD_DB_PASSWORD}
       - MYSQL_DATABASE=ctfd
@@ -81,6 +83,8 @@ services:
       - ${CTFD_DB_DIR:-./.data/mysql}:/var/lib/mysql
     networks:
       - ctfd-net
+    mem_limit: 1024m
+    pids_limit: 256
     healthcheck:
       test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
       interval: 5s
@@ -91,6 +95,8 @@ services:
   cache:
     image: redis:7-alpine
     restart: unless-stopped
+    mem_limit: 256m
+    pids_limit: 128
     networks:
       - ctfd-net
 
@@ -112,6 +118,7 @@ services:
       - WORKSPACE_IMAGE=ctf-student-shell:latest
       - LAB_NETWORK=ctf-lab-net
       - MAX_CONTAINERS=50
+      - SPAWNER_SECRET=${SPAWNER_SECRET:-}
 
   shell-launcher:
     build: ./shell/launcher
@@ -133,9 +140,111 @@ services:
     environment:
       - CTFD_URL=http://ctfd:8000
       - SPAWNER_URL=http://shell-spawner:7682
+      - SPAWNER_SECRET=${SPAWNER_SECRET:-}
     depends_on:
       - ctfd
       - shell-spawner
+
+  board:
+    build: ./board
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    pids_limit: 128
+    ports:
+      - "8001:8001"
+    volumes:
+      - ./ctfd-import:/data:ro
+    networks:
+      - default
+
+  # Operations Set 1 & 2 targets (story campaign). See ctfd-import/operations.yml.
+  corp-fileshare:
+    build: ./corp/fileshare
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 128m
+    pids_limit: 256
+    ports:
+      - "10021:10021"
+    networks:
+      default:
+      lab-net:
+        ipv4_address: 10.10.10.13
+
+  corp-intranet:
+    build: ./corp/intranet
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    pids_limit: 128
+    ports:
+      - "10080:10080"
+    networks:
+      default:
+      lab-net:
+        ipv4_address: 10.10.10.14
+
+  # Operations Set 2 targets. The ops server is shared by every player, so it
+  # runs read-only with small limits: players can look, but not change anything.
+  corp-ops:
+    build: ./corp/ops
+    hostname: ops-01
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - KILL
+      - SETGID
+      - SETUID
+      - SYS_CHROOT
+      - SYS_RESOURCE
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /run:mode=755,nosuid,nodev,size=8m
+      - /tmp:mode=1733,noexec,nosuid,nodev,size=16m
+    pids_limit: 512
+    mem_limit: 512m
+    ports:
+      - "10022:10022"
+    networks:
+      ops-net:
+      lab-net:
+        ipv4_address: 10.10.10.15
+
+  corp-portal:
+    build: ./corp/portal
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    pids_limit: 128
+    ports:
+      - "10090:10090"
+    networks:
+      default:
+      lab-net:
+        ipv4_address: 10.10.10.16
 
 networks:
   ctfd-net:
@@ -152,6 +261,10 @@ networks:
           ip_range: 10.10.10.128/25
   spawner-net:
     internal: true
+  ops-net:
+    name: ctf-ops-net
+    driver_opts:
+      com.docker.network.bridge.name: br-corp-ops
 
 volumes:
   ctfd-uploads:

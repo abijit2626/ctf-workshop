@@ -5,8 +5,9 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 CMD="${1:-up}"
-DASHBOARD_PID_FILE="/tmp/tinkerhub-ctf-dashboard-${USER:-root}.pid"
-DASHBOARD_LOG_FILE="/tmp/tinkerhub-ctf-dashboard-${USER:-root}.log"
+DASHBOARD_DIR="${XDG_RUNTIME_DIR:-./.data}"
+DASHBOARD_PID_FILE="${DASHBOARD_DIR}/tinkerhub-ctf-dashboard.pid"
+DASHBOARD_LOG_FILE="${DASHBOARD_DIR}/tinkerhub-ctf-dashboard.log"
 
 start_podman_socket_if_needed() {
     if command -v systemctl >/dev/null 2>&1; then
@@ -50,16 +51,38 @@ dc() {
 
 ensure_env() {
     if [ ! -f .env ]; then
-        local secret db_pass
+        local data_dir
+        data_dir="$(db_dir)"
+        if [ -e "${data_dir}/ibdata1" ] || [ -d "${data_dir}/mysql" ]; then
+            echo "ERROR: ${data_dir} already contains MariaDB data, but event/.env is missing." >&2
+            echo "Restore event/.env or run './event.sh wipe' before starting fresh." >&2
+            exit 1
+        fi
+        local secret db_pass db_root_pass spawner_secret
         secret="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
         db_pass="$(python3 -c 'import secrets; print(secrets.token_hex(24))')"
-        umask 077
-        cat > .env <<EOF
+        db_root_pass="$(python3 -c 'import secrets; print(secrets.token_hex(24))')"
+        spawner_secret="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
+        (
+            umask 077
+            cat > .env <<EOF
 CTFD_SECRET_KEY=${secret}
 CTFD_DB_PASSWORD=${db_pass}
+CTFD_DB_ROOT_PASSWORD=${db_root_pass}
+SPAWNER_SECRET=${spawner_secret}
 EOF
+        )
         chmod 600 .env
-        echo "==> Generated event/.env with fresh CTFd secrets."
+        echo "==> Generated event/.env with fresh CTFd and spawner secrets."
+    elif ! grep -q '^SPAWNER_SECRET=' .env; then
+        local spawner_secret
+        spawner_secret="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
+        (
+            umask 077
+            printf 'SPAWNER_SECRET=%s\n' "$spawner_secret" >> .env
+        )
+        chmod 600 .env
+        echo "==> Added SPAWNER_SECRET to existing event/.env."
     fi
 }
 
@@ -74,10 +97,16 @@ print_cheatsheet() {
     echo " EVENT READY - give participants this:"
     echo "=================================================================="
     echo " CTFd scoreboard:               http://${ip}:8000"
+    echo " Operations board (Set 1 & 2):  http://${ip}:8001/operations"
     echo " Web portal + stego downloads:  http://${ip}:5000"
     echo " Browser terminal (CLI):        http://${ip}:7681/shell/"
     echo " Network Recon target:          10.10.10.10 (browser CLI) / ${ip} (LAN)"
     echo "   ports: 2121, 9200, 7331, 2100, 4444, 8080"
+    echo " Operations targets:            10.10.10.13..16 (CLI) / ${ip}"
+    echo "   corp file share (nc):        10.10.10.13:10021 / ${ip}:10021 (Set 1)"
+    echo "   corp intranet (web):         http://${ip}:10080  (CLI: 10.10.10.14:10080)"
+    echo "   ops server (ssh):            10.10.10.15:10022 / ${ip}:10022 (Set 2)"
+    echo "   Nightingale portal (web):    http://${ip}:10090  (CLI: 10.10.10.16:10090)"
     echo " Ops dashboard (local-only):    http://127.0.0.1:9090"
     if [ -n "$ctfd_pub" ] || [ -n "$portal_pub" ]; then
         echo "------------------------------------------------------------------"
@@ -114,6 +143,7 @@ open_url() {
 start_dashboard_bg() {
     local url="http://127.0.0.1:9090"
     if ! python3 -c 'import urllib.request; urllib.request.urlopen("http://127.0.0.1:9090/", timeout=1)' >/dev/null 2>&1; then
+        mkdir -p "$DASHBOARD_DIR"
         nohup python3 dashboard.py >"$DASHBOARD_LOG_FILE" 2>&1 </dev/null &
         echo "$!" > "$DASHBOARD_PID_FILE"
         for _ in $(seq 1 15); do
@@ -142,10 +172,10 @@ stop_dashboard_bg() {
 lab_firewall() {
     local action="$1"
     if [ "$(uname -s)" != "Linux" ]; then
-        echo "Warning: host firewall isolation only runs on Linux; skipping." >&2
+        echo "Warning: ctf-lab-net sets enable_icc=false; without Linux DOCKER-USER rules, browser terminals will time out." >&2
         return 0
     fi
-    if [ "$action" = "remove" ] && ! ip link show br-ctf-lab >/dev/null 2>&1; then
+    if [ "$action" = "remove" ] && ! ip link show br-ctf-lab >/dev/null 2>&1 && ! ip link show br-corp-ops >/dev/null 2>&1; then
         return 0
     fi
     local runner=(sudo bash -s -- "$action")
@@ -175,17 +205,51 @@ if [ "$action" = "apply" ]; then
         echo "ERROR: net.bridge.bridge-nf-call-iptables must be 1 for student isolation." >&2
         exit 1
     fi
+    sysctl -qw net.ipv6.conf.br-ctf-lab.disable_ipv6=1 2>/dev/null || true
     "$IPT" -N CTF-LAB-ISOLATION 2>/dev/null || true
     "$IPT" -F CTF-LAB-ISOLATION
     "$IPT" -A CTF-LAB-ISOLATION -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
     "$IPT" -A CTF-LAB-ISOLATION -s 10.10.10.128/25 -d 10.10.10.10 -j ACCEPT
     "$IPT" -A CTF-LAB-ISOLATION -s 10.10.10.128/25 -d 10.10.10.11 -p tcp --dport 5000 -j ACCEPT
+    "$IPT" -A CTF-LAB-ISOLATION -s 10.10.10.128/25 -d 10.10.10.13 -p tcp --dport 10021 -j ACCEPT
+    "$IPT" -A CTF-LAB-ISOLATION -s 10.10.10.128/25 -d 10.10.10.14 -p tcp --dport 10080 -j ACCEPT
+    "$IPT" -A CTF-LAB-ISOLATION -s 10.10.10.128/25 -d 10.10.10.15 -p tcp --dport 10022 -j ACCEPT
+    "$IPT" -A CTF-LAB-ISOLATION -s 10.10.10.128/25 -d 10.10.10.16 -p tcp --dport 10090 -j ACCEPT
     "$IPT" -A CTF-LAB-ISOLATION -s 10.10.10.12 -d 10.10.10.128/25 -p tcp --dport 7681 -j ACCEPT
     "$IPT" -A CTF-LAB-ISOLATION -j DROP
     if ! "$IPT" -C DOCKER-USER -i br-ctf-lab -o br-ctf-lab -j CTF-LAB-ISOLATION 2>/dev/null; then
         "$IPT" -I DOCKER-USER 1 -i br-ctf-lab -o br-ctf-lab -j CTF-LAB-ISOLATION
     fi
+    if ! "$IPT" -C DOCKER-USER -i br-ctf-lab ! -o br-ctf-lab -s 10.10.10.128/25 -j DROP 2>/dev/null; then
+        "$IPT" -I DOCKER-USER 2 -i br-ctf-lab ! -o br-ctf-lab -s 10.10.10.128/25 -j DROP
+    fi
+    "$IPT" -N CTF-LAB-INPUT 2>/dev/null || true
+    "$IPT" -F CTF-LAB-INPUT
+    "$IPT" -A CTF-LAB-INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+    "$IPT" -A CTF-LAB-INPUT -s 10.10.10.128/25 -j DROP
+    if ! "$IPT" -C INPUT -i br-ctf-lab -j CTF-LAB-INPUT 2>/dev/null; then
+        "$IPT" -I INPUT 1 -i br-ctf-lab -j CTF-LAB-INPUT
+    fi
+    sysctl -qw net.ipv6.conf.br-corp-ops.disable_ipv6=1 2>/dev/null || true
+    "$IPT" -N CTF-OPS-EGRESS 2>/dev/null || true
+    "$IPT" -F CTF-OPS-EGRESS
+    "$IPT" -A CTF-OPS-EGRESS -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+    "$IPT" -A CTF-OPS-EGRESS -j DROP
+    if ! "$IPT" -C DOCKER-USER -i br-corp-ops -j CTF-OPS-EGRESS 2>/dev/null; then
+        "$IPT" -I DOCKER-USER 3 -i br-corp-ops -j CTF-OPS-EGRESS
+    fi
+    if ! "$IPT" -C INPUT -i br-corp-ops -j CTF-OPS-EGRESS 2>/dev/null; then
+        "$IPT" -I INPUT 2 -i br-corp-ops -j CTF-OPS-EGRESS
+    fi
 elif [ "$action" = "remove" ]; then
+    while "$IPT" -D INPUT -i br-corp-ops -j CTF-OPS-EGRESS 2>/dev/null; do :; done
+    while "$IPT" -D DOCKER-USER -i br-corp-ops -j CTF-OPS-EGRESS 2>/dev/null; do :; done
+    "$IPT" -F CTF-OPS-EGRESS 2>/dev/null || true
+    "$IPT" -X CTF-OPS-EGRESS 2>/dev/null || true
+    while "$IPT" -D INPUT -i br-ctf-lab -j CTF-LAB-INPUT 2>/dev/null; do :; done
+    "$IPT" -F CTF-LAB-INPUT 2>/dev/null || true
+    "$IPT" -X CTF-LAB-INPUT 2>/dev/null || true
+    while "$IPT" -D DOCKER-USER -i br-ctf-lab ! -o br-ctf-lab -s 10.10.10.128/25 -j DROP 2>/dev/null; do :; done
     while "$IPT" -D DOCKER-USER -i br-ctf-lab -o br-ctf-lab -j CTF-LAB-ISOLATION 2>/dev/null; do :; done
     "$IPT" -F CTF-LAB-ISOLATION 2>/dev/null || true
     "$IPT" -X CTF-LAB-ISOLATION 2>/dev/null || true
@@ -204,8 +268,8 @@ prepare() {
         echo "==> Pulling CTFd, MariaDB, and Redis images..."
         dc pull ctfd db cache
     fi
-    echo "==> Building recon, webapp, shell-launcher, and shell-spawner images..."
-    dc build recon webapp shell-launcher shell-spawner
+    echo "==> Building recon, webapp, board, corp targets, shell-launcher, and shell-spawner images..."
+    dc build recon webapp board corp-fileshare corp-intranet corp-ops corp-portal shell-launcher shell-spawner
     echo "==> Building per-student CLI workspace image..."
     docker build -t ctf-student-shell:latest -f shell/workspace/Dockerfile .
     echo "Offline cache ready. Run './event.sh up' on event day."
@@ -222,9 +286,9 @@ up() {
         docker build -t ctf-student-shell:latest -f shell/workspace/Dockerfile .
     fi
     echo "==> Starting containers (using cached/built images)..."
-    dc up -d
+    dc up -d --remove-orphans
     lab_firewall apply
-    echo "==> Running self-test (18 flags across 3 rounds + CTFd)..."
+    echo "==> Running self-test (24 challenges + Operations + CTFd)..."
     if ! python3 selftest.py; then
         echo ""
         echo "Self-test FAILED - do not run the event yet. See failures above."
@@ -269,7 +333,7 @@ quick_tunnel() {
     echo "==> Starting stack with Cloudflare Quick Tunnels (no domain needed)..."
     docker compose -f docker-compose.yml -f docker-compose.quick-tunnel.yml up -d
     lab_firewall apply
-    echo "==> Running self-test (18 flags across 3 rounds + CTFd)..."
+    echo "==> Running self-test (24 challenges + Operations + CTFd)..."
     if ! python3 selftest.py; then
         echo ""
         echo "Self-test FAILED - do not run the event yet. See failures above."
@@ -301,8 +365,8 @@ down() {
 }
 
 reset() {
-    echo "==> Restarting recon and webapp (preserving CTFd scores)..."
-    dc restart recon webapp
+    echo "==> Restarting recon, webapp, and corp targets (preserving CTFd scores)..."
+    dc restart recon webapp corp-fileshare corp-intranet corp-ops corp-portal
     python3 selftest.py
     print_cheatsheet
 }

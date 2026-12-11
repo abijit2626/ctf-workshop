@@ -2,18 +2,26 @@ services:
   ctfd:
     environment:
       - REVERSE_PROXY=true
+      - TRUSTED_PROXY_HOSTS=tunnel-proxy,tunnel-ctf
 
   shell-launcher:
     environment:
       - TRUST_PROXY_HEADERS=1
-      - TRUSTED_PROXY_HOSTS=tunnel-proxy
+      - TRUSTED_PROXY_HOSTS=tunnel-proxy,tunnel-ctf
 
   tunnel-proxy:
-    image: nginx:alpine
+    image: nginx:1.28-alpine
     restart: unless-stopped
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETGID
+      - SETUID
     security_opt:
       - no-new-privileges:true
     mem_limit: 64m
+    pids_limit: 64
     volumes:
       - ./tunnel/nginx.conf:/etc/nginx/conf.d/default.conf:ro
     networks:
@@ -23,7 +31,7 @@ services:
       - shell-launcher
 
   tunnel-ctf:
-    image: cloudflare/cloudflared:latest
+    image: cloudflare/cloudflared:2026.11.2
     restart: unless-stopped
     read_only: true
     cap_drop:
@@ -38,7 +46,7 @@ services:
       - tunnel-proxy
 
   tunnel-portal:
-    image: cloudflare/cloudflared:latest
+    image: cloudflare/cloudflared:2026.11.2
     restart: unless-stopped
     read_only: true
     cap_drop:

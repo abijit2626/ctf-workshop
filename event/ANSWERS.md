@@ -1,6 +1,6 @@
 # Answer Key (organizer reference - not for participants)
 
-Full solve steps + flags for all 18 challenges. Replace `<ip>` with the LAN
+Full solve steps + flags for all 23 challenges. Replace `<ip>` with the LAN
 IP printed by `./event.sh up`. Tiered hints (for participants) live in
 `ctfd-import/challenges.yml`, not here.
 
@@ -117,16 +117,205 @@ Players can also use CyberChef "Extract LSB" (R, G, B, Row, bit 0) or the
 `lsb_starter.py` download (blank: `value & 1`).
 Flag is encoded in the least-significant bit of each pixel's R/G/B values.
 
-### 18. Team Offsite Photo (stretch) (`05_team_offsite.png`) - `flag{qr_c0d3_sc4n_m3}`
-A QR code is pasted into the bottom-right area of the image. Crop and scan
-it with any phone QR scanner, or decode programmatically:
+---
+
+## Prerequisites (challenges 18-23)
+
+Appended after the stego round, so they are board challenges 18-23. They
+are story-free; the story lives in the board's Operations section
+(`ctfd-import/operations.yml`).
+Every download is built by `python3 spy/generate_all.py` (standard library,
+plus `git` for Loose Lips). It is deterministic: rerunning it gives
+byte-identical files.
+
+### 18. The Agent's Cipher (`intercepted_transmission.txt`) - `flag{tw0_l4y3rs_0f_d1sgu1s3}`
+The intercepted message was ROT13'd, then Base64'd. Undo in reverse order:
 ```
-python3 -c "from pyzbar import pyzbar; from PIL import Image; print(pyzbar.decode(Image.open('stego/output/05_team_offsite.png')))"
+base64 -d intercepted_transmission.txt | tr 'A-Za-z' 'N-ZA-Mn-za-m'
 ```
+CyberChef: "From Base64", then "ROT13". After Base64 alone the flag shows as
+`synt{gj0_y4l3ef_0s_q1fth1f3}`. Running ROT13 first
+gives garbage, which is the point of "order matters". The description's
+"turned halfway round the alphabet" is the ROT13 clue.
+
+### 19. Redacted (`/dossier`) - `flag{bl4ck_b4rs_c0v3r_n0th1ng}`
+Six bars are real: the text was replaced with `█` characters, nothing to
+recover. The bar after "Night door code" in section 3 is fake: the real text
+is styled `background:#000; color:#000`. The redaction log at the bottom says
+section 3 was done with a "black highlighter". Any of these reveal it:
+- Drag-select across the bar (it highlights in yellow).
+- Ctrl+A, Ctrl+C, paste into a text editor.
+- Ctrl+U, search for `flag{`.
+
+Different from Company Announcements (ch1): there the text is invisible
+(white on white, unselectable); here it is visibly "redacted" and the lesson
+is that covering text is not removing it.
+
+### 20. The Logbook (`tinkercorp_access.log`) - `flag{3am_l0g1ns_4r3_n3v3r_g00d}`
+One day of portal traffic, ~1,940 lines. Every successful login (`302` on
+`POST /login`) has a flag-shaped `session=` tag; ~50 are decoys.
+```
+grep '" 401 ' tinkercorp_access.log | awk '{print $1}' | sort | uniq -c | sort -rn | head
+#   8 203.0.113.77   <- external, top of the list
+#   4 10.20.4.109    <- staff member who forgot their password at 10:0x (decoy)
+grep 203.0.113.77 tinkercorp_access.log
+```
+The intruder: 03:12-03:14, external IP, `python-requests` user agent, eight
+`401`s for `k.mercer` (Head of Security, who normally logs in from
+10.20.1.9 in office hours), then a `302` whose tag is the flag. Decoys that
+make one signal alone insufficient: a night guard logs in cleanly at 00:2x
+and 02:0x, a night owl at 23:41, a search crawler visits at night, and a
+staff member fails 4 times in the morning.
+
+### 21. Crack the Hash (`vault_dump.txt`, `wordlist.txt`, `hash_starter.py`) - `flag{stapl3rsaurus}`
+`o.brandt`'s unsalted MD5 is `385bb4749385727ed5727642eae2f964`. Fill the
+starter's blank with `word.encode()` and run it next to `wordlist.txt`:
+```
+python3 hash_starter.py           # Password found: stapl3rsaurus
+# or, no Python:
+while read w; do [ "$(printf %s "$w" | md5sum | cut -d' ' -f1)" = 385bb4749385727ed5727642eae2f964 ] && echo "$w"; done < wordlist.txt
+```
+Submit `flag{stapl3rsaurus}`. The wordlist is 200 made-up words; the answer
+is word 138.
+
+### 22. Loose Lips (`badge_service_repo.zip`) - `flag{g1t_n3v3r_f0rg3ts}`
+```
+unzip badge_service_repo.zip && cd badge-service
+git log --oneline                 # "Add door controller config", later "Remove secrets.env ..."
+git log -p | grep flag            # or: git show HEAD~3 -- config/secrets.env
+```
+The working tree is clean and `.gitignore` lists `config/secrets.env`. Git
+objects are zlib-compressed, so `grep -r` or `strings` on the folder or the
+zip finds nothing. If git complains about "dubious ownership" on a USB or
+shared drive, run `git config --global --add safe.directory '*'`.
+
+### 23. Locked Briefcase (`locked_briefcase.zip`, `desk_note.txt`) - `flag{d00r_numb3r_1s_n0t_4_p4ssw0rd}`
+The sticky note says: first car's name + office door number, all lowercase.
+First car: "Gherkin" (photo caption; "The Fridge" is his current car).
+Door: "ROOM 417" (badge no. 5521 is the decoy). Password: `gherkin417`.
+```
+unzip -P gherkin417 locked_briefcase.zip && cat briefcase_contents.txt
+```
+The zip uses classic ZipCrypto, so `unzip`, 7-Zip and Windows Explorer all
+open it.
+
+---
+
+## Operations (story campaign, single-player)
+
+Operations are at `http://<ip>:8000/operations`. They chain prerequisite
+skills into one story inside TinkerCorp (agency Blackbox, handler Mira,
+an unnamed insider). Set 1 = Op 1 + Op 2; four fragments combine into the set flag.
+All target files are built by `python3 corp/generate_corp.py` (needs Pillow).
+
+Two shared targets (both on the event host):
+- corp file share, port `10021` (talk to it with `nc`, anonymous login)
+- corp intranet, `http://<ip>:10080` (a vulnerable Flask site)
+
+### Op 1 "Opening Move"
+1. **Find the building** - `flag{f0und_th3_bu1ld1ng}`
+   `nmap` the host; `nc <ip> 10021`. The file-share welcome banner prints it.
+2. **The dead drop** - `flag{d34d_dr0p_r0t_47}`  (fragment [1/4] THE)
+   `nc <ip> 10021`, then `USER anonymous` / `PASS x` / `LIST` /
+   `RETR weather_report.txt`. Decode: `base64 -d | tr 'A-Za-z' 'N-ZA-Mn-za-m'`.
+   The insider's note names recruit Divya Nair, employee 2047.
+3. **The cover story** - `flag{r3d4ct10n_str1k3s_ag41n}`
+   `RETR IT_onboarding.txt` (username = firstname.lastname; first-day password
+   = `Tinker@` + employee number). `RETR security_dossier.html`, open it, and
+   select the fake black bar in section 2: it reveals `/staff-portal-login`
+   and the flag.
+4. **The side door** - `flag{s1d3_d00r_w1d3_0p3n}`  (fragment [2/4] NEST)
+   Intranet home hides the login; `robots.txt` and a source comment reveal
+   `/staff-portal-login`. Log in `divya.nair` / `Tinker@2047` (only her
+   unchanged default still works). The welcome token is the flag.
+
+### Op 2 "Night Shift"
+1. **Find the admin** - `flag{1d0r_f1nds_th3_adm1n}`
+   Profile loads `/api/employees/2047` (Network tab). No ownership check;
+   browse IDs. `/api/employees/2041` is the IT admin, Arjun Menon - flag in
+   the record.
+2. **The careless selfie** - `flag{3x1f_s3lf13_l34ks}`  (fragment [3/4] IS)
+   Download his photo (`/intranet-static/photos/2041.jpg`), `exiftool` it.
+   The User Comment leaks the flag and helpdesk ticket #4471.
+3. **Read the ticket** - `flag{sql1_r34ds_4ll_t1ck3ts}`
+   Helpdesk search is SQL-injectable. Search `%' OR '1'='1' -- ` (trailing
+   space). Ticket #4471 holds Arjun's temp password and the flag.
+4. **Admin access** - `flag{n1ght_sh1ft_cl0ck3d_0ut}`  (fragment [4/4] OPEN)
+   Log out, log in `arjun.menon` / `Helpdesk-Temp-4471`. The admin profile
+   shows the flag and mentions the ops server (the Set 2 hook).
+
+### Set 1 final
+Enter the four fragments in order - `THE NEST IS OPEN` - in the "Final
+transmission" box on the Operations page. Set flag `flag{th3_n3st_1s_0p3n}`,
+then the "INFILTRATION COMPLETE" ending.
+
+## Operations - Set 2: Nightingale
+
+Set 2 starts inside the IT admin's intranet account from Op 2. Two more
+shared targets:
+- ops server, `ssh nightjar@<ip> -p 10022` (read-only, shared by everyone)
+- Nightingale portal, `http://<ip>:10090`
+
+Set 2 files come from `corp/set2.py` (run by `corp/generate_corp.py`). The
+ops server's git history and briefcase zip are built inside its image.
+
+### Op 3 "Second Visitor"
+1. **Tracks in the log** - `flag{n1ghtj4r_l3ft_tr4cks}`  (fragment [5/9] THIS)
+   Log in to the intranet as `arjun.menon` / `Helpdesk-Temp-4471`. "IT admin
+   tools" links `/admin/files/ops_gateway.log` (admin only). Count 401s per IP:
+   `grep '" 401 ' ops_gateway.log | awk '{print $1}' | sort | uniq -c | sort -rn`.
+   `198.51.100.66` (11 failures at 03:41, then a 302) broke into `nightjar`.
+   Its session tag is the flag. Every other 302 has a decoy tag.
+2. **A weak key** - `flag{biryani99}`  (fragment [6/9] WAS)
+   `/admin/files/ops_vault_export.txt` has unsalted MD5 hashes and says the
+   service account's password is from the approved list on the file share.
+   `RETR ops_password_policy.txt` on port 10021, MD5 every line, match
+   `nightjar`'s hash: `biryani99`.
+3. **Onto the ops server** - `flag{g1t_h1st0ry_k33ps_s3cr3ts}`  (fragment [7/9] YOUR)
+   `ssh nightjar@<ip> -p 10022`, password `biryani99`. `ls -la` shows
+   `.bash_history` (the intruder's trail). `cd nightingale-deploy && git log -p`:
+   the deleted `secrets.env` holds `DEPLOY_TOKEN` (the flag) and the portal
+   login `nightjar` / `Quiet-Wings-2026` on port 10090.
+
+### Op 4 "Final Entry"
+1. **The portal slip** - `flag{t00lt1p_t0ld_th3_s3cr3t}`
+   Log in at `http://<ip>:10090`. The bars are real block characters, but
+   RedactPro kept each original in the `title` tooltip. Hover the long bar in
+   section 3 (or Ctrl+U, search `title=`): briefcase at
+   `/srv/nightingale/briefcase.zip`, notes in `/srv/nightingale/keys/`, flag.
+2. **Wrong permissions** - `flag{w0rld_r34d4bl3_00ps}`  (fragment [8/9] ENTRY)
+   `ls -la /srv/nightingale/keys`: every note is `-rw-------` except
+   `gopal.raman.key` (`-rw-r--r--`). `cat` it: flag + the recipe (project name
+   lowercase + the asset number's digits from the login banner).
+3. **The briefcase** - `flag{n0_g4dg3t_ju5t_y0u}`  (fragment [9/9] TEST)
+   Banner/`/etc/motd` says asset `OPS-0419`, so the password is
+   `nightingale0419`. The server is read-only, so print it:
+   `unzip -p -P nightingale0419 /srv/nightingale/briefcase.zip` (or `scp -P
+   10022` the zip out). The memo's last line is the flag.
+
+### Set 2 final
+`THIS WAS YOUR ENTRY TEST` in Set 2's "Final transmission" box. Set flag
+`flag{th1s_w4s_y0ur_3ntry_t3st}`, then the "MISSION COMPLETE" ending with the
+twist: Blackbox was TinkerHub all along, and Nightingale was how we found you.
+
+### If the ops server misbehaves
+It holds no state, so `docker compose restart corp-ops` resets it instantly.
+Players cannot change files or the shared password. They can create files in
+`/tmp` but cannot list it.
+
+Known limits of one shared account (tested with 45 logins at once):
+- Everyone is the same Linux user, so one player can end everyone's sessions
+  (`pkill -u nightjar`) or see other players' commands with `ps`. Players
+  just log in again; nothing is lost because the box holds no state. Ask the
+  room not to do it. The full fix is a separate ops server per player.
+- Each SSH session uses a few MB; 45 players used about 120 MB of the 512 MB
+  limit and 133 of 512 processes.
 
 ---
 
 ## Full verification in one command
 
 `./event.sh test` (or `./event.sh up`, which runs this automatically) checks
-all 18 flags end-to-end and refuses to print "ready" if anything's broken.
+all challenges and both Operations sets end-to-end (including real SSH logins
+to the ops server, if an `ssh` client is installed) and refuses to print
+"ready" if anything's broken.

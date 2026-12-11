@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block title %}{{ op.name }}{% endblock %}
+{% block main %}
+<p><a href="/operations">← All operations</a></p>
+<article id="operation" data-op="{{ op.id }}" data-set="{{ set.id }}">
+  <div class="dossier-head">
+    <span class="stamp">CLASSIFIED</span>
+    <p class="muted">Operation · {{ set.name }}{% if op.est_minutes %} · about {{ op.est_minutes }} min{% endif %}</p>
+    <h1>{{ op.codename or op.name }}</h1>
+  </div>
+
+  <h2>Mission briefing</h2>
+  <div class="box briefing">
+    {{ op.briefing|paragraphs }}
+    <p class="muted">— {{ handler }}, handler</p>
+  </div>
+
+  {% if op.target %}
+  <div class="box"><strong>Target.</strong> {{ op.target|rich }}</div>
+  {% endif %}
+
+  {% if skills %}
+  <p class="muted">Skills used:
+    {% for name, number in skills %}{% if number %}<a href="/challenge/{{ number }}">{{ name }}</a>{% else %}{{ name }}{% endif %}{% if not loop.last %} · {% endif %}{% endfor %}
+  </p>
+  {% endif %}
+
+  {% if op.status == 'coming_soon' or set.status != 'live' %}
+  <h2>Stages</h2>
+  <p class="pill">Coming soon</p>
+  <ol class="stage-list">
+    {% for stage in op.stages %}
+    <li><strong>{{ stage.title }}</strong><br><span class="muted">{{ stage.description|rich }}</span></li>
+    {% endfor %}
+  </ol>
+  {% else %}
+  <h2>Stages</h2>
+  {% for stage in op.stages %}
+  <section class="stage box" data-op="{{ op.id }}" data-stage="{{ loop.index }}"
+           data-hints="{{ stage.hints|length }}"{% if stage.fragment %} data-has-fragment="1"{% endif %}>
+    <h3><span class="stage-num">{{ loop.index }}.</span> {{ stage.title }} <span class="stage-done">✓ done</span></h3>
+    <p class="description">{{ stage.description|rich }}</p>
+    <div class="hints">
+      <ol class="hint-list"></ol>
+      <button type="button" class="hint-button">Show hint 1</button>
+    </div>
+    <form class="stage-form">
+      <input name="flag" placeholder="flag{...}" autocomplete="off" required>
+      <button type="submit">Submit</button>
+    </form>
+    <p class="stage-result" role="status"></p>
+    {% if stage.fragment %}<p class="fragment-reveal good" hidden></p>{% endif %}
+  </section>
+  {% endfor %}
+
+  <h2>Field notes</h2>
+  <textarea id="op-notes" rows="7" aria-label="Field notes"
+            placeholder="Usernames, IDs, addresses, hunches. Saved on this device."></textarea>
+  <p id="notes-status" class="muted" role="status">Saved on this device only.</p>
+  {% endif %}
+</article>
+<p class="pager"><a href="/operations">← Back to all operations</a></p>
+{% endblock %}
+{% block scripts %}<script src="/static/operations.js"></script>{% endblock %}

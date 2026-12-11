@@ -1,0 +1,26 @@
+{% extends "_base.html" %}
+{% block title %}Helpdesk{% endblock %}
+{% block nav %}Signed in as {{ user }} · <a href="/portal">Profile</a> · <a href="/logout">Log out</a>{% endblock %}
+{% block main %}
+<h1>Helpdesk</h1>
+<div class="card">
+  <p>Search <em>your</em> tickets by keyword.</p>
+  <form method="get">
+    <input name="q" value="{{ q }}" placeholder="e.g. laptop" autocomplete="off">
+    <button type="submit">Search</button>
+  </form>
+</div>
+{% if error %}<p class="err">{{ error }}</p>{% endif %}
+{% if request.args.get("q") is not none %}
+<div class="card">
+  {% if rows %}
+  <table>
+    <tr><th>#</th><th>Owner</th><th>Subject</th><th>Details</th></tr>
+    {% for id, owner, subject, body in rows %}
+    <tr><td>{{ id }}</td><td>{{ owner }}</td><td>{{ subject }}</td><td>{{ body }}</td></tr>
+    {% endfor %}
+  </table>
+  {% else %}<p>No tickets matched.</p>{% endif %}
+</div>
+{% endif %}
+{% endblock %}

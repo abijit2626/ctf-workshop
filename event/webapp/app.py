@@ -1,5 +1,5 @@
 """
-TinkerHub CTF - Web Exploitation round (9 challenges).
+TinkerHub CTF - Web Exploitation round (9 challenges + the /dossier prerequisite).
 
 ch1 : view page source          - flag hidden in raw HTML, invisible when rendered
 ch2 : robots.txt / unlinked page - flag on a page not linked anywhere
@@ -10,6 +10,7 @@ ch6 : cookie tampering          - role=user -> role=admin unlocks the flag
 ch7 : IDOR                      - user_id=104 -> 87 returns someone else's flag
 ch8 : SQL injection login       - ' OR '1'='1' -- style bypass
 ch9 : reflected XSS             - injected script reads a flag out of a cookie
+dossier : fake redaction        - flag "redacted" with black-on-black styling only
 
 Flask + in-memory sqlite (used only for ch8), no external services, offline.
 """
@@ -28,6 +29,7 @@ FLAGS = {
     "ch7": "flag{1d0r_m4n4g3r_pwn3d}",
     "ch8": "flag{sql1_1s_n3v3r_s4f3}",
     "ch9": "flag{xss_st34ls_c00k13s}",
+    "dossier": "flag{bl4ck_b4rs_c0v3r_n0th1ng}",
 }
 
 DB_PATH = "file:tinkerdb?mode=memory&cache=shared"
@@ -35,12 +37,15 @@ _keepalive = sqlite3.connect(DB_PATH, uri=True)  # keeps the in-memory db alive 
 
 
 MAX_SQL_PROGRESS_CALLS = 200  # x1000 SQLite VM steps; aborts runaway injected queries
+MAX_SQL_LENGTH = 4096  # bounds zeroblob/randomblob/string allocations in ch8 SQLi
 
 
 def get_db():
     if "db" not in g:
         g.db = sqlite3.connect(DB_PATH, uri=True)
         g.db.execute("PRAGMA query_only = ON")
+        if hasattr(g.db, "setlimit"):
+            g.db.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, MAX_SQL_LENGTH)
         calls = [0]
 
         def over_budget():
@@ -68,6 +73,14 @@ def close_db(exc):
     db = g.pop("db", None)
     if db is not None:
         db.close()
+
+
+@app.after_request
+def set_cache_headers(resp):
+    # Prevent Cloudflare/proxies from caching challenge pages or stripping HTML comments.
+    if not request.path.startswith("/static/"):
+        resp.headers["Cache-Control"] = "no-store, no-transform"
+    return resp
 
 
 # Fake "profile" data for the IDOR challenge (ch7).
@@ -175,7 +188,7 @@ def login():
         db = get_db()
         try:
             row = db.execute(query).fetchone()
-        except sqlite3.OperationalError as e:
+        except sqlite3.Error as e:
             error = f"Database error: {e}"
             row = None
         if row:
@@ -193,6 +206,13 @@ def ch9():
     resp = make_response(render_template("ch9.html", q=q))
     resp.set_cookie("search_flag", FLAGS["ch9"])
     return resp
+
+
+# --- dossier: fake redaction (black text on a black background) -------------
+
+@app.route("/dossier")
+def dossier():
+    return render_template("dossier.html", flag=FLAGS["dossier"])
 
 
 if __name__ == "__main__":

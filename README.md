@@ -14,7 +14,7 @@ to the right tool or technique, then a near-solution.
 | Path | What it is |
 |---|---|
 | [`demo/`](demo) | A 4-challenge working slice, built to pitch the concept to the club |
-| [`event/`](event) | The full 18-challenge one-day event |
+| [`event/`](event) | The full 23-challenge one-day event |
 | `message.txt` | The original design brief the full build was scoped from |
 
 ### `demo/` — the pitch
@@ -30,9 +30,10 @@ cd demo && ./demo.sh up
 
 ### `event/` — the full event
 
-Three rounds: network recon (4), web exploitation (9), steganography (5),
-bundled with a 45+ participant CTFd scoreboard (`:8000`), web portal (`:5000`),
-and an isolated per-user browser CLI workspace (`:7681/shell/`).
+24 challenges across network recon (4), web exploitation (10), steganography (5),
+cryptography (2), and forensics (3), plus Operations Set 1 & Set 2 (`corp/*`),
+bundled with a 45+ participant CTFd scoreboard (`:8000`), Operations board (`:8001`),
+web portal (`:5000`), and an isolated per-user browser CLI workspace (`:7681/shell/`).
 Participant-facing descriptions, point values, flags and tiered hints live in
 `event/ctfd-import/challenges.yml`; organiser solve-steps are in
 `event/ANSWERS.md`.
@@ -55,12 +56,13 @@ These shaped almost every technical decision in the repo:
   prints the LAN IP and ports to hand to participants — auto-detected from
   the host's network route, not `localhost`.
 - **Self-testing.** Automated startup self-tests (`event/selftest.py`)
-  validate all 18 flags, CTFd reachability, and the browser shell launcher
+  validate all 24 prerequisite flags, Operations Set 1 & Set 2 targets, CTFd
+  reachability, the Operations board (`:8001`), and the browser shell launcher
   before printing ready — nobody wants to find a broken challenge with a room
   full of people waiting.
-- **Resettable.** `./event.sh reset` restarts `recon` and `webapp` back to a
-  clean state while preserving CTFd accounts and scores in `event/.data/mysql`;
-  `./event.sh wipe` clears everything for a fresh run.
+- **Resettable.** `./event.sh reset` restarts `recon`, `webapp`, and `corp/*`
+  back to a clean state while preserving CTFd accounts and scores in
+  `event/.data/mysql`; `./event.sh wipe` clears everything for a fresh run.
 - **Scoped vulnerabilities.** The web app is vulnerable only in the ways the
   challenges require: no unintended extra bugs, and no hardening that would
   block an intended solution.
@@ -91,7 +93,7 @@ files) during `./event.sh up`.
   `CTF-LAB-ISOLATION` `iptables` chain) blocks student-to-student scanning/pinging;
   `recon` caps at 128 connections/port, `webapp` aborts runaway `ch8` SQLite
   queries, both run non-root/read-only/resource-capped, and `/shell/login`
-  rate-limits at 10 attempts/60s per IP.
+  rate-limits at 10 attempts/60s per `(IP, username)` and 120/60s per IP.
 
 ## Spoiler warning
 

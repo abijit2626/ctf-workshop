@@ -1,0 +1,17 @@
+TINKERCORP - EYES ONLY
+Subject: Project Nightingale
+
+If you are reading this, you came through the side door, the helpdesk,
+the gateway log, the vault, the git history, the portal and the key
+cabinet. Good.
+
+Nightingale is not a product. It never was. There is no gadget, no
+launch date and no customer. Nightingale is a listening post. It
+watches for people curious enough to keep going when nobody tells
+them to.
+
+You were watched the whole way. You did well.
+
+One thing left to do: put your fragments together.
+
+Proof you were here: flag{n0_g4dg3t_ju5t_y0u}

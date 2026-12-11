@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}{{ challenge.title }}{% endblock %}
+{% block main %}
+<p><a href="/">← All challenges</a></p>
+<article id="challenge" data-id="{{ number }}" data-hints="{{ challenge.hints|length }}">
+  <p class="muted">{{ challenge.category }} · {{ challenge.value }} points</p>
+  <h1>{{ challenge.title }}</h1>
+  <p class="description">{{ description|rich }}</p>
+
+  {% if links or target %}
+  <div class="box">
+    {% for label, url in links %}
+    <p><a class="button" href="{{ url }}" target="_blank" rel="noopener noreferrer">{{ label }}</a>
+       <code>{{ url }}</code></p>
+    {% endfor %}
+    {% if target %}<p>Target: <code>{{ target }}</code></p>{% endif %}
+  </div>
+  {% endif %}
+
+  <h2>Hints</h2>
+  <ol id="hints"></ol>
+  <button type="button" id="hint-button">Show hint 1</button>
+
+  <h2>Submit flag</h2>
+  <form id="flag-form">
+    <input id="flag" name="flag" placeholder="flag{...}" autocomplete="off" required>
+    <button type="submit">Submit</button>
+  </form>
+  <p id="result" role="status"></p>
+</article>
+<p class="pager">
+  {% if number > 1 %}<a href="/challenge/{{ number - 1 }}">← Previous</a>{% else %}<span></span>{% endif %}
+  {% if number < total %}<a href="/challenge/{{ number + 1 }}">Next →</a>{% endif %}
+</p>
+{% endblock %}

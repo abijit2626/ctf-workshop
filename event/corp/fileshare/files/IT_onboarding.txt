@@ -1,0 +1,26 @@
+TinkerCorp IT - New Starter Onboarding (INTERNAL)
+=================================================
+
+Welcome to TinkerCorp! A few things from IT so you can log in on day one.
+
+1. USERNAME
+   Your username is your firstname.lastname, all lowercase.
+   Example: Priya Thomas -> priya.thomas
+
+2. FIRST-DAY PASSWORD
+   Your temporary password is the word Tinker, then an @ sign, then your
+   employee number. So employee 1234 starts with:  Tinker@1234
+
+   PLEASE change it on day one. Nobody does. We know. We can see. We have
+   a spreadsheet of who hasn't and it is most of you.
+
+3. THE STAFF PORTAL
+   Log in at the staff portal to see your profile, payslips and helpdesk
+   tickets. (Facilities keeps moving the portal link off the home page
+   "for security". The address still works if you know it.)
+
+4. HELPDESK
+   Raise a ticket in the portal for anything IT. Reset requests, laptop
+   swaps, "my mouse is haunted", all of it.
+
+- TinkerCorp IT. We have not slept since 2019.
