@@ -1,0 +1,7 @@
+nightjar - deploy bot account
+
+This account belongs to the deploy bot. Humans: please do not log in as
+me. If you are reading this as a human, you are logged in as me.
+
+The deploy scripts live in ~/nightingale-deploy.
+-- Arjun (IT)

@@ -1,91 +1,487 @@
-# TinkerHub CTF - Operations (the story section of the board).
+# TinkerHub CTF - Operations (the story campaign).
 #
-# This is the ONLY place the story lives. The 23 challenges in challenges.yml
-# stay story-free. The board shows these at /operations: a mission briefing,
-# an objectives checklist and a notes box per operation. Ticks and notes are
-# kept in each participant's own browser (nothing is sent to the server).
+# This file holds the ENTIRE story. The challenges in challenges.yml stay
+# story-free single-skill practice. Operations chain those skills into longer
+# missions inside one fictional company, TinkerCorp.
 #
-# Edit freely, then restart the board:  docker compose restart board
+# Story: players are new field agents of Blackbox. Handler: Mira. Inside
+# source at TinkerCorp: an unnamed insider. TinkerCorp hides "Project Nightingale".
+# All names, people and data are fictional.
 #
-# Fields per operation:
-#   title:      short codename, shown as the page heading
-#   briefing:   the story text (blank line = new paragraph; `backticks` = code)
-#   objectives: checklist of story goals. Keep these as goals, not answers.
+# Structure:
+#   Set 1 "Infiltration" = Op 1 + Op 2. Fragments [1/4]..[4/4] -> Set 1 flag.
+#   Set 2 "Nightingale"  = Op 3 + Op 4. Fragments [5/9]..[9/9] -> Set 2 flag.
+#                          Starts inside the IT admin account won in Op 2.
+#
+# The board checks every flag server-side and reveals a stage's fragment only
+# when its flag is correct, so fragment order is never guessed. Progress is
+# kept in the browser for now; all of it goes through board/static/progress.js
+# so a server-backed login can replace it later.
+#
+# Per stage: title, description, three free hints (beginner-friendly), a flag,
+# and optionally the fragment it reveals. Edit, then: docker compose restart board
 
-agency: "LANTERN"
+agency: "Blackbox"
+handler: "Mira"
+source: "the insider"
 
-operations:
+sets:
 
-  - title: "Opening Move"
-    briefing: |
-      Welcome to LANTERN, agent. I'm Heron, your handler. You will hear
-      from me before every operation, usually at an inconvenient hour.
+  - id: "set1"
+    name: "Infiltration"
+    status: "live"
+    tagline: "Get inside TinkerCorp and reach the IT admin's chair."
+    final:
+      prompt: >
+        Enter the four recovered fragments in order, as one line
+        (for example: WORD WORD WORD WORD).
+      answer: "THE NEST IS OPEN"
+      flag: "flag{th3_n3st_1s_0p3n}"
+      ending_title: "INFILTRATION COMPLETE"
+      ending_body: >
+        You are inside TinkerCorp with admin access and nobody noticed. Mira
+        says: "Good. Now the part they don't put in the brochure. There's an
+        'ops server' in that admin account's tools, and a project with a
+        bird's name. Rest up, agent. Set 2 is where it gets interesting."
+    operations:
 
-      TinkerCorp makes office gadgets nobody asked for, and it is hiding
-      something inside its building. Our source there, codename Fennel, has
-      started sending us messages. They are scrambled, and nobody in this
-      office remembers how to read them.
+      - id: "op1"
+        name: "Opening Move"
+        codename: "OPENING MOVE"
+        est_minutes: 45
+        briefing: >
+          Agent, this is Mira. Welcome to Blackbox. We have an insider at
+          TinkerCorp, and they have left a dead drop on the company's
+          systems. Your job: get inside TinkerCorp's staff intranet as a real
+          employee, quietly. No smashing doors. We walk in the front wearing a
+          lanyard. Our insider is brave but leaves a mess, so read everything.
+        target: >
+          One host. A corporate file share (a plain text service you can talk
+          to with `nc`) and a staff intranet (a website). Scan the host to
+          find both. Target: `<SERVER_IP>`
+        skills:
+          - "Diagnostics Port"
+          - "The Agent's Cipher"
+          - "Redacted"
+        stages:
+          - title: "Find the building"
+            description: >
+              Before you can walk in, you need to know which doors exist. Scan
+              the target for open services, then connect to each and read what
+              it says. One of them greets you with a Facilities asset tag that
+              looks a lot like a flag.
+            hints:
+              - cost: 0
+                content: >
+                  Services listen on numbered "ports". Scan a range on the
+                  target to see which are open, the same way as the Diagnostics
+                  Port practice challenge.
+              - cost: 0
+                content: >
+                  Use `nmap` to scan, then connect to each open port with
+                  `nc <SERVER_IP> <port>` and read the first lines it sends.
+              - cost: 0
+                content: >
+                  The file share greets you on connect. Its welcome banner
+                  prints a "Facilities asset tag" - that is your flag.
+            flag: "flag{f0und_th3_bu1ld1ng}"
 
-      Your first operation: get the first messages out of TinkerCorp and
-      learn what they are protecting. Fennel is brave, but not subtle.
+          - title: "The dead drop"
+            description: >
+              On the file share, log in anonymously and list the files. One is
+              named like a boring weather report but is actually the insider's
+              message, scrambled twice. Unwrap it to read it. It names your way
+              in and proves the drop really came from the insider.
+            hints:
+              - cost: 0
+                content: >
+                  Log in with `USER anonymous`, any password, then `LIST`, then
+                  `RETR weather_report.txt`. The contents look like a wall of
+                  Base64 - but after un-Base64ing, it is still scrambled.
+              - cost: 0
+                content: >
+                  Same trick as "The Agent's Cipher": it is Base64, then ROT13.
+                  Undo in that order. The message is from your insider; read it fully.
+              - cost: 0
+                content: >
+                  `base64 -d weather_report.txt | tr 'A-Za-z' 'N-ZA-Mn-za-m'`.
+                  The flag is the insider's "channel check" line. Note the recruit's
+                  name and employee number for later.
+            flag: "flag{d34d_dr0p_r0t_47}"
+            fragment: "[1/4] THE"
 
-      - Heron
-    objectives:
-      - "Read Fennel's first message"
-      - "Find what TinkerCorp tried to hide"
-      - "Report back to Heron"
+          - title: "The cover story"
+            description: >
+              The insider's note points at the IT onboarding sheet and a leaked
+              security dossier, both on the share. The onboarding sheet explains
+              how first-day passwords and usernames are built. The dossier is
+              mostly blacked out, but one black bar was done badly and hides the
+              address of the staff login page.
+            hints:
+              - cost: 0
+                content: >
+                  `RETR IT_onboarding.txt` to learn the username rule and how
+                  the first-day password is built. `RETR security_dossier.html`
+                  and open it in a browser.
+              - cost: 0
+                content: >
+                  Same trick as "Redacted": most bars really removed the text,
+                  but one is just black text on a black background. Select the
+                  bars with your mouse, or view the page source.
+              - cost: 0
+                content: >
+                  The fake bar is in the "Staff portal" section. Selecting it
+                  shows the login address and a leftover audit note - that note
+                  is the flag.
+            flag: "flag{r3d4ct10n_str1k3s_ag41n}"
 
-  - title: "Night Shift"
-    briefing: |
-      Good work on the first one. Now we need a map before anyone goes
-      near the building.
+          - title: "The side door"
+            description: >
+              Go to the intranet. Its home page has no login link on purpose.
+              Find the hidden login page, then sign in as the new recruit: only
+              their unchanged first-day password still works. You are in.
+            hints:
+              - cost: 0
+                content: >
+                  You already have the login address from the dossier. The
+                  intranet's `robots.txt` lists it too, and the home page source
+                  has a note from your insider about a "side door".
+              - cost: 0
+                content: >
+                  Build the recruit's login from the onboarding rule: username
+                  is firstname.lastname, password is `Tinker@` + their employee
+                  number. Older staff changed theirs; the recruit has not.
+              - cost: 0
+                content: >
+                  Sign in as `divya.nair` with password `Tinker@2047`. The
+                  welcome token on your profile is the flag.
+            flag: "flag{s1d3_d00r_w1d3_0p3n}"
+            fragment: "[2/4] NEST"
 
-      TinkerCorp has services on its network that answer when you knock.
-      Some are meant to. Some say far more than they should. The night
-      guard, according to Fennel, is no help: he is busy losing a chess
-      game to the vending machine.
+      - id: "op2"
+        name: "Night Shift"
+        codename: "NIGHT SHIFT"
+        est_minutes: 60
+        briefing: >
+          Good, you're inside as a junior designer. Now we need real power.
+          Find TinkerCorp's IT administrator and take over their account. People
+          who hold every key are usually the most careless with them. Work late,
+          stay quiet, and read other people's mess.
+        target: >
+          The TinkerCorp intranet, signed in as the recruit from Op 1.
+          Target: `http://<SERVER_IP>` (the intranet port you found in Op 1)
+        skills:
+          - "My Profile"
+          - "Camera Metadata"
+          - "Staff Login"
+          - "Admin Panel"
+        stages:
+          - title: "Find the admin"
+            description: >
+              Your profile page quietly loads your staff record from an
+              address like `/api/employees/<your id>`. The server does not
+              check whose record you ask for. Browse nearby IDs to find the IT
+              administrator.
+            hints:
+              - cost: 0
+                content: >
+                  Open your browser's developer tools, Network tab, and reload
+                  your profile. You'll see a request to `/api/employees/2047`.
+                  This is the same idea as the "My Profile" practice challenge.
+              - cost: 0
+                content: >
+                  Change the number in that address and look at nearby IDs.
+                  There is no ownership check, so every record is readable.
+              - cost: 0
+                content: >
+                  The IT Administrator is employee `2041`. Open
+                  `/api/employees/2041`: the flag is in their record, along
+                  with a hint about where they keep their passwords.
+            flag: "flag{1d0r_f1nds_th3_adm1n}"
 
-      Find out what is reachable, listen to what it says, and note
-      everything. A dull map is a good map.
+          - title: "The careless selfie"
+            description: >
+              The admin's record brags that they "keep everything in one place:
+              my profile photo". Download that photo and look at its hidden
+              metadata, not just the picture.
+            hints:
+              - cost: 0
+                content: >
+                  The record lists a `photo` address. Download that image file.
+                  Photos carry hidden metadata (EXIF), same as the "Camera
+                  Metadata" practice challenge.
+              - cost: 0
+                content: >
+                  Read the metadata with `exiftool <file>`. Look at the comment
+                  and artist fields.
+              - cost: 0
+                content: >
+                  The User Comment field holds the flag and points you at
+                  helpdesk ticket number 4471.
+            flag: "flag{3x1f_s3lf13_l34ks}"
+            fragment: "[3/4] IS"
 
-      - Heron
-    objectives:
-      - "List the systems that answer"
-      - "Note anything that talks more than it should"
-      - "Pick the way in"
+          - title: "Read the ticket"
+            description: >
+              The helpdesk only shows you your own tickets. You need ticket
+              #4471, which belongs to the admin. The search box builds its
+              database query unsafely, so you can make it hand over every
+              ticket.
+            hints:
+              - cost: 0
+                content: >
+                  Open the Helpdesk and try a normal search first, to see it
+                  only returns your tickets. The box is vulnerable the same way
+                  as the "Staff Login" practice challenge.
+              - cost: 0
+                content: >
+                  It is SQL injection. Your text is dropped straight into the
+                  query. Break out of the text with a quote, add a condition
+                  that is always true, and comment out the rest.
+              - cost: 0
+                content: >
+                  Search for `%' OR '1'='1' -- ` (keep the trailing space).
+                  Ticket #4471 holds the admin's temporary password and the
+                  flag.
+            flag: "flag{sql1_r34ds_4ll_t1ck3ts}"
 
-  - title: "Second Visitor"
-    briefing: |
-      Bad news. We were not the first ones in. Fennel says somebody else
-      got into TinkerCorp's systems in the middle of the night and left
-      a few careless footprints behind.
+          - title: "Admin access"
+            description: >
+              You have the admin's username and temporary password. Log out,
+              log back in as them, and take the chair. Their profile reveals the
+              next lead: an "ops server" that never touches the network.
+            hints:
+              - cost: 0
+                content: >
+                  The ticket named the admin's username and temporary password.
+                  Log out of the recruit's account first.
+              - cost: 0
+                content: >
+                  Log in at the same staff login page with the admin's
+                  credentials.
+              - cost: 0
+                content: >
+                  Sign in as `arjun.menon` with the temporary password from
+                  ticket #4471. The admin profile shows the access token (the
+                  flag) and mentions the ops server.
+            flag: "flag{n1ght_sh1ft_cl0ck3d_0ut}"
+            fragment: "[4/4] OPEN"
 
-      Either they are better than we hoped or TinkerCorp's security is
-      worse than we feared. Probably both.
+  - id: "set2"
+    name: "Nightingale"
+    status: "live"
+    tagline: "Reach the ops server, open the briefcase, learn what Nightingale is."
+    final:
+      prompt: >
+        Enter the five recovered fragments in order, as one line
+        (for example: WORD WORD WORD WORD WORD).
+      answer: "THIS WAS YOUR ENTRY TEST"
+      flag: "flag{th1s_w4s_y0ur_3ntry_t3st}"
+      ending_title: "MISSION COMPLETE"
+      ending_body: |
+        One last message from Mira:
 
-      Work out how they got in, what they used to do it, and what
-      TinkerCorp thought it had already deleted.
+        "Blackbox was TinkerHub all along. TinkerCorp, the insider, the intranet, the ops server, even the biryani: we built every piece of it.
 
-      - Heron
-    objectives:
-      - "Work out how the other visitor got in"
-      - "Find what they used to do it"
-      - "Recover anything TinkerCorp thought it had deleted"
+        Nightingale was never a product. It was how we found you.
 
-  - title: "Final Entry"
-    briefing: |
-      Everything now points at one door: the server room on level B2. It
-      is badge access only, which is a sentence that has never stopped
-      anyone who read the right notes.
+        Welcome to TinkerHub."
+    operations:
 
-      Get through the last locked door, take only what we came for, and
-      leave the biscuits alone. They are Fennel's.
+      - id: "op3"
+        name: "Second Visitor"
+        codename: "SECOND VISITOR"
+        est_minutes: 60
+        briefing: >
+          Mira here. Someone else has been inside TinkerCorp before us, and
+          they were not as tidy as you. IT security noticed "something odd
+          overnight" on the ops gateway and nobody has looked yet. Comb the
+          logs for their tracks, crack what they left behind, and follow
+          them onto the ops server. Fragments [5/9] to [7/9] are out there.
+        target: >
+          You start in the IT admin's intranet account from Night Shift
+          (`arjun.menon`, temporary password from ticket #4471). You will
+          also need the corporate file share from Opening Move, and the ops
+          server: SSH on port 10022. Target: `<SERVER_IP>`
+        skills:
+          - "The Logbook"
+          - "Crack the Hash"
+          - "Loose Lips"
+        stages:
+          - title: "Tracks in the log"
+            description: >
+              The IT admin's profile page on the intranet has a section of
+              admin tools. Download the ops gateway access log and find the
+              intruder's login. Every successful login is stamped with a
+              flag-shaped session tag, but only the intruder's is the flag.
+              Note which account they broke into.
+            hints:
+              - cost: 0
+                content: >
+                  Log in to the intranet as the IT admin (`arjun.menon` and the
+                  temporary password from ticket #4471). Under "IT admin tools",
+                  download the ops gateway access log. Same idea as "The
+                  Logbook": who failed many times, at an odd hour, from outside?
+              - cost: 0
+                content: >
+                  `grep '" 401 ' ops_gateway.log | awk '{print $1}' | sort |
+                  uniq -c | sort -rn` counts failed logins per address. Office
+                  addresses start with `10.`
+              - cost: 0
+                content: >
+                  The top address is `198.51.100.66`. Run `grep 198.51.100.66
+                  ops_gateway.log` and read the `session=` tag on its `302`
+                  login line. The name after the address is the account they
+                  took: you need it next.
+            flag: "flag{n1ghtj4r_l3ft_tr4cks}"
+            fragment: "[5/9] THIS"
 
-      After this, you are no longer a new agent. You are an agent who
-      owes the office a coffee.
+          - title: "A weak key"
+            description: >
+              The intruder broke into the deploy bot's account. The admin tools
+              also export the gateway's accounts, with passwords stored as
+              unsalted MD5 hashes. The export says where the bot's password
+              comes from. Crack the bot's hash and submit its password as
+              `flag{<password>}`.
+            hints:
+              - cost: 0
+                content: >
+                  Download the "Ops gateway account export" from the admin
+                  tools and read its note: the service account's password is
+                  always taken from an approved list kept on the corporate file
+                  share (the `nc` service from Opening Move).
+              - cost: 0
+                content: >
+                  On the file share, `RETR ops_password_policy.txt` and save the
+                  list. Then do what you did in "Crack the Hash": make the MD5
+                  of every word and compare it with the `nightjar` hash. The
+                  `hash_starter.py` script from that challenge works here too.
+              - cost: 0
+                content: >
+                  In a terminal: `while read w; do echo "$(printf %s "$w" |
+                  md5sum | cut -d' ' -f1) $w"; done < ops_password_policy.txt |
+                  grep <nightjar's hash>`. The word printed is the password.
+                  Submit `flag{` + password + `}`.
+            flag: "flag{biryani99}"
+            fragment: "[6/9] WAS"
 
-      - Heron
-    objectives:
-      - "Get through the last locked door"
-      - "Take what we came for"
-      - "Leave no trace"
+          - title: "Onto the ops server"
+            description: >
+              Use the bot's username and password to SSH into the ops server.
+              It is read-only: you can look at anything you are allowed to,
+              but you cannot change it. The intruder left a trail in this
+              account's hidden files. Follow it into the deploy scripts' git
+              history: something was "deleted" that is not really gone.
+            hints:
+              - cost: 0
+                content: >
+                  `ssh nightjar@<SERVER_IP> -p 10022` and type the password from
+                  the last stage (nothing shows while you type). Then `ls -la`
+                  shows hidden files too: their names start with a dot.
+              - cost: 0
+                content: >
+                  `cat .bash_history` shows what the intruder typed. They went
+                  into `nightingale-deploy` and read its git history. Same idea
+                  as "Loose Lips".
+              - cost: 0
+                content: >
+                  `cd nightingale-deploy`, then `git log -p` (space for the next
+                  page, `q` to quit). The deleted `secrets.env` holds
+                  `DEPLOY_TOKEN` (the flag) and the Nightingale portal login.
+                  Write the login down for Final Entry.
+            flag: "flag{g1t_h1st0ry_k33ps_s3cr3ts}"
+            fragment: "[7/9] YOUR"
+
+      - id: "op4"
+        name: "Final Entry"
+        codename: "FINAL ENTRY"
+        est_minutes: 45
+        briefing: >
+          The last door. The intruder got as far as the briefcase and gave up.
+          You will not. Get into the Nightingale portal, find where the
+          briefcase is kept, read the one keyholder note you should not be
+          able to read, and open the briefcase. Fragments [8/9] and [9/9]
+          finish the set, and the memo answers the only question that
+          matters: what is Nightingale?
+        target: >
+          The ops server (SSH, port 10022) and the Nightingale portal (a
+          website on port 10090), using what you found in Second Visitor.
+          Target: `<SERVER_IP>`
+        skills:
+          - "Redacted"
+          - "Locked Briefcase"
+        stages:
+          - title: "The portal slip"
+            description: >
+              The deleted settings named the Nightingale portal and its login.
+              Sign in and read the programme status. It is heavily redacted,
+              but the redaction tool kept something it should not have.
+            hints:
+              - cost: 0
+                content: >
+                  The portal is at `http://<SERVER_IP>:10090`. Sign in with
+                  `PORTAL_USER` and `PORTAL_PASS` from the deleted
+                  `secrets.env`.
+              - cost: 0
+                content: >
+                  Unlike "Redacted", selecting the bars will not help: these
+                  really are block characters. Read the small print at the
+                  bottom: the tool keeps redacted text for "undo". Hover your
+                  mouse over a bar, or view the page source (Ctrl+U).
+              - cost: 0
+                content: >
+                  In section 3, hover the long bar, or search the source for
+                  `title=`. That tooltip says where the briefcase is kept and
+                  ends with the audit ref: the flag.
+            flag: "flag{t00lt1p_t0ld_th3_s3cr3t}"
+
+          - title: "Wrong permissions"
+            description: >
+              Back on the ops server, find the briefcase and the keyholders'
+              notes. Each note should be readable only by its owner. One
+              keyholder got that wrong.
+            hints:
+              - cost: 0
+                content: >
+                  `ls -la /srv/nightingale/keys`. The letters at the start of
+                  each line (like `-rw-------`) say who may read the file: the
+                  owner, then the group, then everyone else.
+              - cost: 0
+                content: >
+                  `-rw-------` means only the owner (root) can read it. Look for
+                  a file with an `r` in the last three letters, like
+                  `-rw-r--r--`: everyone can read that one, including you.
+              - cost: 0
+                content: >
+                  `cat /srv/nightingale/keys/gopal.raman.key`. The audit stamp
+                  is the flag, and the note explains how the briefcase password
+                  is built.
+            flag: "flag{w0rld_r34d4bl3_00ps}"
+            fragment: "[8/9] ENTRY"
+
+          - title: "The briefcase"
+            description: >
+              Build the briefcase password from Gopal's recipe. Every
+              ingredient is on the ops server. Then open the briefcase and
+              read the Nightingale memo.
+            hints:
+              - cost: 0
+                content: >
+                  Same as "Locked Briefcase": do not guess, follow the recipe.
+                  The asset number is on the banner printed when you log in.
+                  See it again with `cat /etc/motd`.
+              - cost: 0
+                content: >
+                  The server is read-only, so `unzip` cannot save files there.
+                  Print the memo on screen instead: `unzip -p
+                  /srv/nightingale/briefcase.zip` asks for the password. Or copy
+                  the zip to your own computer with `scp -P 10022
+                  nightjar@<SERVER_IP>:/srv/nightingale/briefcase.zip .`
+              - cost: 0
+                content: >
+                  Project name plus the asset number's digits:
+                  `nightingale0419`. Run `unzip -p -P nightingale0419
+                  /srv/nightingale/briefcase.zip`. The memo's last line is the
+                  flag.
+            flag: "flag{n0_g4dg3t_ju5t_y0u}"
+            fragment: "[9/9] TEST"

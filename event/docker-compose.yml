@@ -20,3 +20,35 @@ services:
     build: ./webapp
     ports:
       - "5000:5000"
+
+  # Operations Set 1 targets (story campaign). See ctfd-import/operations.yml.
+  corp-fileshare:
+    build: ./corp/fileshare
+    ports:
+      - "10021:10021"
+
+  corp-intranet:
+    build: ./corp/intranet
+    ports:
+      - "10080:10080"
+
+  # Operations Set 2 targets. The ops server is shared by every player, so it
+  # runs read-only with small limits: players can look, but not change anything.
+  corp-ops:
+    build: ./corp/ops
+    hostname: ops-01
+    ports:
+      - "10022:10022"
+    read_only: true
+    tmpfs:
+      - /run:mode=755,size=8m
+      - /tmp:mode=1733,size=16m
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 512
+    mem_limit: 512m
+
+  corp-portal:
+    build: ./corp/portal
+    ports:
+      - "10090:10090"

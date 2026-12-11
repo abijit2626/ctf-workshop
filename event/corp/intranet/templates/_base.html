@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}TinkerCorp Intranet{% endblock %}</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 760px; margin: 0 auto;
+           padding: 24px; background:#f4f6fb; color:#1b2330; }
+    header { display:flex; justify-content:space-between; align-items:center;
+             border-bottom:2px solid #d4dae8; padding-bottom:10px; }
+    .logo { font-weight:800; color:#2f5bd0; letter-spacing:0.5px; }
+    .card { background:#fff; border:1px solid #d4dae8; border-radius:10px;
+            padding:16px 20px; margin:16px 0; }
+    input { padding:8px 10px; border:1px solid #c3cbdb; border-radius:6px; font:inherit; }
+    button { padding:8px 16px; border:0; border-radius:6px; background:#2f5bd0;
+             color:#fff; font:inherit; font-weight:600; cursor:pointer; }
+    .err { color:#c0392b; } .ok { color:#1e8a4c; }
+    table { border-collapse:collapse; width:100%; } td, th { border:1px solid #d4dae8;
+            padding:6px 8px; text-align:left; font-size:14px; vertical-align:top; }
+    code { background:#eef1f8; padding:1px 5px; border-radius:4px; }
+    a { color:#2f5bd0; }
+  </style>
+</head>
+<body>
+  <header>
+    <span class="logo">TinkerCorp Intranet</span>
+    <span>{% block nav %}{% endblock %}</span>
+  </header>
+  {% block main %}{% endblock %}
+</body>
+</html>
