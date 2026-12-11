@@ -12,6 +12,7 @@ import os
 import re
 import secrets
 import threading
+import time
 
 import docker
 
@@ -19,6 +20,9 @@ WORKSPACE_IMAGE = os.environ.get("WORKSPACE_IMAGE", "ctf-student-shell:latest")
 LAB_NETWORK = os.environ.get("LAB_NETWORK", "ctf-lab-net")
 MAX_CONTAINERS = int(os.environ.get("MAX_CONTAINERS", "50"))
 PORT = int(os.environ.get("PORT", "7682"))
+# A freshly created shell is exempt from sweep() for this long. The launcher only learns about a
+# new container after ttyd is accepting connections, so an in-flight sweep must not race it.
+SWEEP_GRACE_SEC = float(os.environ.get("SWEEP_GRACE_SEC", "30"))
 
 
 class CapacityError(Exception):
@@ -40,11 +44,16 @@ class ContainerSpawner:
         workspace_image=WORKSPACE_IMAGE,
         lab_network=LAB_NETWORK,
         max_containers=MAX_CONTAINERS,
+        sweep_grace_sec=SWEEP_GRACE_SEC,
+        clock=time.monotonic,
     ):
         self.docker = docker_client
         self.workspace_image = workspace_image
         self.lab_network = lab_network
         self.max_containers = max_containers
+        self.sweep_grace_sec = sweep_grace_sec
+        self.clock = clock
+        self._born: dict[str, float] = {}  # container name -> creation time (this process only)
         self._locks: dict[int, threading.Lock] = {}
         self._locks_guard = threading.Lock()
 
@@ -55,6 +64,10 @@ class ContainerSpawner:
                 lock = threading.Lock()
                 self._locks[user_id] = lock
             return lock
+
+    def _remove(self, container):
+        container.remove(force=True)
+        self._born.pop(container.name, None)
 
     def _find_user_containers(self, user_id: int):
         return self.docker.containers.list(
@@ -74,7 +87,7 @@ class ContainerSpawner:
                         return {"name": expected_name, "created": False}
 
             for container in existing:
-                container.remove(force=True)
+                self._remove(container)
 
             active = self.docker.containers.list(filters={"label": "ctf.role=student-shell"})
             if len(active) >= self.max_containers:
@@ -106,23 +119,32 @@ class ContainerSpawner:
                 network=self.lab_network,
                 labels={"ctf.role": "student-shell", "ctf.user_id": str(user_id)},
             )
+            self._born[name] = self.clock()
             return {"name": name, "auth_header": auth_header, "created": True}
 
     def stop(self, user_id: int):
         with self._lock_for(user_id):
             for container in self._find_user_containers(user_id):
-                container.remove(force=True)
+                self._remove(container)
 
     def sweep(self, keep_names: set[str]):
-        for container in self.docker.containers.list(
+        containers = self.docker.containers.list(
             all=True, filters={"label": "ctf.role=student-shell"}
-        ):
+        )
+        live = {c.name for c in containers}
+        for gone in [n for n in self._born if n not in live]:
+            del self._born[gone]
+        now = self.clock()
+        for container in containers:
             if container.name in keep_names:
+                continue
+            born = self._born.get(container.name)
+            if born is not None and (now - born) < self.sweep_grace_sec:
                 continue
             uid_raw = (getattr(container, "labels", None) or {}).get("ctf.user_id", "")
             if uid_raw.isdigit() and self._lock_for(int(uid_raw)).locked():
                 continue
-            container.remove(force=True)
+            self._remove(container)
 
 
 def make_handler(spawner: ContainerSpawner):

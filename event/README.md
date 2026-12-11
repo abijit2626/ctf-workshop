@@ -62,12 +62,12 @@ skills (port scanning, banner grabbing, protocol interaction).
 
 ## How CTFd setup & import works
 
-CTFd (`ctfd/ctfd:latest`) runs inside `docker-compose.yml` backed by MariaDB (`db`) and Redis (`cache`) with 4 Gunicorn workers so 45+ concurrent registrations and submissions stay fast. MariaDB stores its data on the host at `event/.data/mysql` by default (override with `CTFD_DB_DIR=/path/to/dir ./event.sh up`), ignored by git, preserved across `down`/`reset`, and removed only on `wipe`.
+CTFd (`ctfd/ctfd:latest`) runs inside `docker-compose.yml` backed by MariaDB (`db`) and Redis (`cache`) with 8 Gunicorn workers so 45+ concurrent registrations and submissions stay fast. MariaDB stores its data on the host at `event/.data/mysql` by default (override with `CTFD_DB_DIR=/path/to/dir ./event.sh up`), ignored by git, preserved across `down`/`reset`, and removed only on `wipe`.
 
 `ctfd-import/challenges.yml` is the single source of truth for all 18 challenges. `ctfd-import/import_ctfd.py` runs automatically during `./event.sh up` (or standalone via `python3 ctfd-import/import_ctfd.py <LAN_IP> http://localhost:8000`, requires `PyYAML`):
 
 1. On first run, it prompts (hidden input) for your chosen CTFd `admin` password and initializes CTFd at `/setup`.
-2. On subsequent runs, it prompts for that password to log in and patches existing challenge descriptions with the current `<SERVER_IP>` without touching users or solves.
+2. On subsequent runs, it prompts for that password to log in and re-syncs existing challenges from `challenges.yml` (description with the current `<SERVER_IP>`, points, category, flag, hint text/cost) without touching users or solves. Stale static flags are deleted so a rotated flag stops being accepted; extra hints are left in place (deleting a hint would refund players' unlocks) and a warning is printed.
 3. Uploads all challenge attachments from `webapp/static/challenges/` and optionally lets you create a test `player` account (leave blank to skip).
 
 ## Browser CLI workspace (`:7681/shell/`)
@@ -97,7 +97,9 @@ If you want permanent HTTPS links that stay identical all day (no local `cloudfl
    CTFD_PUBLIC_URL=https://ctf.yourdomain.com
    PORTAL_PUBLIC_URL=https://portal.yourdomain.com
    ```
-4. Rebuild `shell-launcher` once (`docker compose build shell-launcher`), then run `./event.sh up` as usual. `event.sh` auto-detects `CLOUDFLARE_TUNNEL_TOKEN`, starts `cloudflared` (`restart: unless-stopped`), enables `REVERSE_PROXY=true` / `TRUST_PROXY_HEADERS=1` so each student keeps their own rate-limit bucket, and rewrites challenge links in CTFd to your HTTPS URLs. Because `recon` runs inside `ctf-lab-net`, students scan `10.10.10.10` from the browser terminal without exposing raw TCP ports publicly.
+4. Rebuild `shell-launcher` once (`docker compose build shell-launcher`), then run `./event.sh up` as usual. `event.sh` auto-detects `CLOUDFLARE_TUNNEL_TOKEN`, starts `cloudflared` (`restart: unless-stopped`), enables `REVERSE_PROXY=true` / `TRUST_PROXY_HEADERS=1` (with `TRUSTED_PROXY_HOSTS=cloudflared`) so each student keeps their own rate-limit bucket, and rewrites challenge links in CTFd to your HTTPS URLs. Because `recon` runs inside `ctf-lab-net`, students scan `10.10.10.10` from the browser terminal without exposing raw TCP ports publicly.
+
+> **Client-IP trust:** `shell-launcher` only believes `CF-Connecting-IP` / `X-Forwarded-For` when the TCP peer is one of `TRUSTED_PROXY_HOSTS` (compose service names, resolved via Docker DNS). A participant who hits the published `:7681` directly is rate-limited by their real address no matter which headers they send. CTFd's own `REVERSE_PROXY=true` has no such check, so its built-in `/login` limiter can still be dodged by a LAN user who sends a forged `X-Forwarded-For` straight to `:8000`; brute-force protection for the shell login lives in the launcher.
 
 ### No domain? Zero-account Quick Tunnel
 
@@ -109,7 +111,7 @@ docker compose build shell-launcher
 ./event.sh quick-tunnel
 ```
 
-This starts `nginx:alpine` (combining CTFd `/` and shell `/shell/` onto one `trycloudflare.com` link so cookies work) plus a second `trycloudflare.com` link for the web portal (`:5000`), and automatically rewrites all challenge links in CTFd. Keep the host laptop awake (sleep disabled) — quick-tunnel URLs stay valid as long as the tunnel containers keep running, and if one ever restarts you can re-run `./event.sh quick-tunnel` to refresh CTFd links in seconds without losing scores.
+This starts `nginx:alpine` (the launcher's `TRUSTED_PROXY_HOSTS=tunnel-proxy`; combining CTFd `/` and shell `/shell/` onto one `trycloudflare.com` link so cookies work) plus a second `trycloudflare.com` link for the web portal (`:5000`), and automatically rewrites all challenge links in CTFd. Keep the host laptop awake (sleep disabled) — quick-tunnel URLs stay valid as long as the tunnel containers keep running, and if one ever restarts you can re-run `./event.sh quick-tunnel` to refresh CTFd links in seconds without losing scores.
 
 ## Service hardening
 
