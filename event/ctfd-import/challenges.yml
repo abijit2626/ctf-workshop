@@ -1,6 +1,6 @@
 # TinkerHub CTF - Challenge definitions for CTFd
 #
-# 24 challenges across 5 categories. This is the source of truth imported into
+# 28 challenges across 6 categories. This is the source of truth imported into
 # CTFd automatically by `../event.sh up` via `import_ctfd.py` (which substitutes
 # `<SERVER_IP>`, uploads attached files, and creates flags and tiered hints).
 # Can also be entered manually in CTFd's admin UI if preferred.
@@ -684,3 +684,159 @@ challenges:
           Office door number: the sign on his door (not his badge number).
           Join them like `carnamenumber`, all lowercase, then read
           `briefcase_contents.txt`.
+
+  # ============================== BLUE TEAM ==============================
+
+  - title: "Phish Tank"
+    category: "Blue Team"
+    value: 75
+    flag: "flag{tinkercorp-salary-check.example}"
+    description: |
+      Anita from Accounts forwarded this email to the security team before
+      clicking anything. Good instinct. It asks her to "verify" her salary
+      account by signing in on an attached form.
+
+      Work out where her password would really have gone. Submit the name
+      of the website the form sends passwords to: the part between
+      `https://` and the next `/`, wrapped as `flag{...}`.
+
+      File: `payroll_update.eml`
+
+      Browser terminal: [Open your CLI workspace](http://<SERVER_IP>:7681/shell/) (files pre-loaded in `/challenges/`)
+    hints:
+      - cost: 5
+        content: >
+          An `.eml` file is a whole email saved as plain text, so `cat` or
+          `less` shows everything. The top part is the headers: who sent
+          it, where it really came from, and whether it passed the
+          sender checks. Compare `From:`, `Reply-To:` and `Return-Path:`,
+          and read `Authentication-Results:`. Look very closely at the
+          spelling of the `From:` domain.
+      - cost: 8
+        content: >
+          The headers tell you the email is fake, but not where the
+          passwords go. That is inside the attachment
+          `Payroll_Verification.html`. In the file it is a block of
+          Base64 text below `Content-Transfer-Encoding: base64`. Copy
+          that block and decode it (`base64 -d`, or CyberChef "From
+          Base64").
+      - cost: 12
+        content: >
+          Run `sed -n '/^Content-Disposition: attachment/,/^--/p'
+          payroll_update.eml | grep -E '^[A-Za-z0-9+/=]+$' | base64 -d`
+          and look for `<form ... action="...">`. The action is where the
+          typed password is sent. The logo and privacy links point at the
+          real TinkerCorp site to look trustworthy; they are not the
+          answer.
+
+  - title: "Night Watch"
+    category: "Blue Team"
+    value: 100
+    flag: "flag{helpdesk_adm1n}"
+    description: |
+      TinkerCorp's file server `TC-FS01` was broken into on the night of
+      21 November. You have that day's Windows Security log, exported
+      from the SIEM as one JSON event per line.
+
+      Intruders who get in usually make themselves a way back. Find the
+      user account the intruder created and submit its name as
+      `flag{account_name}`.
+
+      File: `winlogon_events.jsonl`
+
+      Browser terminal: [Open your CLI workspace](http://<SERVER_IP>:7681/shell/) (files pre-loaded in `/challenges/`)
+    hints:
+      - cost: 5
+        content: >
+          Windows gives every kind of event a number (Event ID). The ones
+          in this log: `4625` failed logon, `4624` successful logon,
+          `4634` logoff, `4672` admin rights given to a logon, `4720`
+          user account created, `4732` user added to a group.
+          `LogonType` 10 means Remote Desktop, 3 means a network share.
+      - cost: 8
+        content: >
+          Start with the failed logons and count them per address:
+          `grep '"EventID": 4625' winlogon_events.jsonl | grep -o
+          '"IpAddress": "[^"]*"' | sort | uniq -c | sort -rn`. Then see
+          everything that address did with `grep <address>
+          winlogon_events.jsonl`. Which account finally got in?
+      - cost: 12
+        content: >
+          There are two `4720` events (`grep '"EventID": 4720'
+          winlogon_events.jsonl`). `SubjectUserName` is who created the
+          account and `TargetUserName` is the new account. One was made
+          by IT in office hours. The other was made by the account the
+          intruder broke into, minutes after the break-in.
+
+  # ============================== MORE WEB ==============================
+
+  - title: "File Clerk"
+    category: "Web Exploitation"
+    value: 100
+    flag: "flag{d0t_d0t_sl4sh_3sc4p3s_th3_f0ld3r}"
+    description: |
+      File Clerk hands out TinkerCorp's public documents. Its developer
+      moved the secret admin notes into a private folder, so the clerk
+      "cannot" serve them any more. Read them anyway.
+
+      `http://<SERVER_IP>:5000/ch10`
+    hints:
+      - cost: 5
+        content: >
+          Open a file and look at the address bar: the file name is in
+          the URL (`?file=welcome.txt`). Read every public file; one of
+          them says exactly where the admin notes went. Also try a name
+          that does not exist and read the error message.
+      - cost: 8
+        content: >
+          In file paths, `..` means "the folder above this one". If the
+          clerk just sticks your file name onto the end of its folder
+          path without checking it, `../` lets you climb out of the
+          public folder. This is called path traversal.
+      - cost: 12
+        content: >
+          The clerk serves `/srv/clerk/public/` and the notes are in
+          `/srv/clerk/private/admin_notes.txt`. Try
+          `/ch10/download?file=../private/admin_notes.txt`.
+
+  - title: "Forged Badge"
+    category: "Web Exploitation"
+    value: 125
+    flag: "flag{w34k_s3cr3ts_f0rg3_b4dg3s}"
+    description: |
+      TinkerCorp's visitor badges are digital now: a signed token (a JWT)
+      in your `badge` cookie. The server room door opens for badges with
+      the role `admin`. Editing the role breaks the signature, so you
+      will need the signing secret. Rumour says the developer picked it
+      from the same leaked list Otto from IT uses.
+
+      `http://<SERVER_IP>:5000/ch11`
+
+      File: `wordlist.txt`
+      File: `jwt_starter.py`
+
+      Browser terminal: [Open your CLI workspace](http://<SERVER_IP>:7681/shell/) (files pre-loaded in `/challenges/`)
+    hints:
+      - cost: 8
+        content: >
+          A JWT is three Base64 parts joined by dots: header, payload,
+          signature. Copy your `badge` cookie (browser DevTools, Storage
+          or Application tab, Cookies) and decode the first two parts.
+          The payload holds your role. The signature is an HMAC of the
+          first two parts, made with a secret only the server should
+          know.
+      - cost: 12
+        content: >
+          If the secret is a word from `wordlist.txt`, you can find it by
+          signing your badge with every word until one gives the same
+          signature. `jwt_starter.py` does that for you: copy it and
+          `wordlist.txt` to one folder (`cp /challenges/jwt_starter.py
+          /challenges/wordlist.txt ~`), fill in the one blank, set
+          `NEW_ROLE`, and run `python3 jwt_starter.py <your badge>`.
+      - cost: 18
+        content: >
+          The blank is `word` (the secret to try). Set
+          `NEW_ROLE = "admin"`. Put the printed new badge in your
+          `badge` cookie (double-click its value in DevTools and paste),
+          then reload `/ch11`. From the browser terminal:
+          `curl -s -b "badge=<new badge>" http://10.10.10.11:5000/ch11`.

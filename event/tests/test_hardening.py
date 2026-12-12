@@ -170,6 +170,25 @@ class WebappHardeningTests(unittest.TestCase):
         self.assertIn(webapp.FLAGS["ch9"], xss.headers.get("Set-Cookie", ""))
         self.assertNotIn("HttpOnly", xss.headers.get("Set-Cookie", ""))
 
+        traversal = client.get("/ch10/download?file=../private/admin_notes.txt")
+        self.assertIn(webapp.FLAGS["ch10"].encode(), traversal.data)
+        for name in ("../../../../app/app.py", "/proc/self/environ", "../../../../etc/shadow"):
+            self.assertEqual(client.get("/ch10/download", query_string={"file": name}).status_code, 404)
+        escaped = client.get("/ch10/download?file=<script>x</script>")
+        self.assertNotIn(b"<script>x</script>", escaped.data)
+
+        badge = client.get("/ch11")
+        token = badge.headers["Set-Cookie"].split("badge=")[1].split(";")[0]
+        self.assertNotIn("HttpOnly", badge.headers["Set-Cookie"])
+        self.assertEqual(webapp.read_badge(token), (webapp.VISITOR_CLAIMS, None))
+        header, payload, sig = token.split(".")
+        edited = webapp._b64url_encode(b'{"role":"admin"}')
+        self.assertIsNone(webapp.read_badge(f"{header}.{edited}.{sig}")[0])
+        none_header = webapp._b64url_encode(b'{"alg":"none"}')
+        self.assertIsNone(webapp.read_badge(f"{none_header}.{edited}.")[0])
+        self.assertIsNone(webapp.read_badge("x" * 5000)[0])
+        self.assertIsNone(webapp.read_badge("a.b.c")[0])
+
         intranet = _load.load("ctf_corp_intranet", "corp/intranet/app.py")
         portal = _load.load("ctf_corp_portal", "corp/portal/app.py")
         self.assertEqual(intranet.app.config["SESSION_COOKIE_NAME"], "intranet_session")

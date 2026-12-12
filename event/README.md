@@ -1,7 +1,7 @@
 # TinkerHub CTF - Full One-Day Event
 
-24 challenges across 5 categories: Network Recon, Web Exploitation,
-Steganography, Cryptography, and Forensics. Fully offline at runtime, Dockerized, self-testing.
+28 challenges across 6 categories: Network Recon, Web Exploitation,
+Steganography, Cryptography, Forensics, and Blue Team. Fully offline at runtime, Dockerized, self-testing.
 
 | Round | # | Notes |
 |---|---|---|
@@ -9,6 +9,7 @@ Steganography, Cryptography, and Forensics. Fully offline at runtime, Dockerized
 | Web Exploitation | 9 | |
 | Steganography | 5 | 1 marked stretch |
 | Prerequisites | 6 | Beginner skill-builders: 2 Cryptography, 1 Web, 3 Forensics. No story. |
+| Extras | 4 | 2 Blue Team (phishing email, Windows log), 2 Web (path traversal, weak JWT). Files from `extras/generate_all.py`. |
 
 Plus a story campaign, **Operations** (`/operations`): longer missions that
 chain these skills inside a fictional company. Both sets (four operations) are
@@ -34,7 +35,7 @@ cd event
 ./event.sh up
 ```
 
-This generates `event/.env` secrets (if missing), creates `event/.data/mysql` (or `CTFD_DB_DIR`) for MariaDB persistence, starts CTFd + MariaDB + Redis + `webapp` + `recon` + `board` (`:8001` Operations UI) + `corp/*` (`10021, 10080, 10022, 10090`) + `shell-launcher`/`shell-spawner`, applies Linux bridge isolation rules (prompts for `sudo` once), runs automated checks across **all 24 prerequisite flags + Operations Set 1 & 2**, prompts you for the CTFd admin password (and optional test `player` password), imports all 24 challenges + files with `<SERVER_IP>` filled in, and prints the exact IP/ports to give participants.
+This generates `event/.env` secrets (if missing), creates `event/.data/mysql` (or `CTFD_DB_DIR`) for MariaDB persistence, starts CTFd + MariaDB + Redis + `webapp` + `recon` + `board` (`:8001` Operations UI) + `corp/*` (`10021, 10080, 10022, 10090`) + `shell-launcher`/`shell-spawner`, applies Linux bridge isolation rules (prompts for `sudo` once), runs automated checks across **all 28 challenge flags + Operations Set 1 & 2**, prompts you for the CTFd admin password (and optional test `player` password), imports all 28 challenges + files with `<SERVER_IP>` filled in, and prints the exact IP/ports to give participants.
 
 Other commands:
 ```bash
@@ -72,7 +73,7 @@ The Operations campaign (`ctfd-import/operations.yml`, Set 1 *Infiltration* + Se
 - A stage's story fragment is printed at the top of the stage it unlocks. Each set ends with a final (submit the assembled phrase, any capitals, 150 points) that unlocks a debrief with the ending (10 points). Set 2 opens after the Set 1 final.
 - The same campaign is still served on `http://<ip>:8001/operations` by the `board` service, which keeps progress only in the player's browser.
 
-`ctfd-import/challenges.yml` is the single source of truth for all 24 prerequisite challenges. `ctfd-import/import_ctfd.py` runs automatically during `./event.sh up` (or standalone via `python3 ctfd-import/import_ctfd.py <LAN_IP> http://localhost:8000`, requires `PyYAML`):
+`ctfd-import/challenges.yml` is the single source of truth for all 28 challenges. `ctfd-import/import_ctfd.py` runs automatically during `./event.sh up` (or standalone via `python3 ctfd-import/import_ctfd.py <LAN_IP> http://localhost:8000`, requires `PyYAML`):
 
 1. On first run, it prompts (hidden input) for your chosen CTFd `admin` password and initializes CTFd at `/setup`.
 2. On subsequent runs, it prompts for that password to log in and re-syncs existing challenges from `challenges.yml` (description with the current `<SERVER_IP>`, points, category, flag, hint text/cost) without touching users or solves. Stale static flags are deleted so a rotated flag stops being accepted; extra hints are left in place (deleting a hint would refund players' unlocks) and a warning is printed.
@@ -164,7 +165,7 @@ On campus WiFi or behind a single lab NAT router, **45–50 participants (and `l
 ## Pre-event testing checklist
 
 - [ ] While online, run `./event.sh prepare` to cache all container images (including `ctf-student-shell`).
-- [ ] `./event.sh up` passes `selftest.py`, prompts for your CTFd password, and imports all 24 challenges.
+- [ ] `./event.sh up` passes `selftest.py`, prompts for your CTFd password, and imports all 28 challenges.
 - [ ] From a **second device** on the same network (not the host laptop),
       confirm you can: `nmap` the host IP, `nc` into port 7331, load
       `http://<ip>:5000`, register/submit a test flag on `http://<ip>:8000`,
@@ -181,7 +182,7 @@ On campus WiFi or behind a single lab NAT router, **45–50 participants (and `l
 ```
 event/
 ├── event.sh                    # prepare / up / reset / wipe / test
-├── selftest.py                 # automated check of all 24 flags, Operations & CTFd
+├── selftest.py                 # automated check of all 28 flags, Operations & CTFd
 ├── docker-compose.yml          # recon + webapp + ctfd + db + cache + board + corp/* + shell
 ├── board/                      # Operations Set 1 & 2 board (:8001)
 ├── corp/                       # Operations targets (fileshare, intranet, ops SSH, portal)
@@ -189,6 +190,7 @@ event/
 ├── webapp/                     # Round 2 Flask+Gunicorn app + stego + prerequisite files
 ├── stego/                      # Round 3 file generator + decode tools
 ├── spy/                        # Prerequisite file generator
+├── extras/                     # Extras (Blue Team, File Clerk, Forged Badge) file generator
 ├── shell/                      # Browser CLI workspace, unprivileged launcher, internal spawner
 ├── ctfd-import/
 │   ├── challenges.yml          # participant-facing text: descriptions + hints

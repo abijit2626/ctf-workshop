@@ -5,7 +5,7 @@ TinkerHub CTF is an offline-first, beginner-friendly capture-the-flag workshop b
 ## Repo Layout & Branches
 
 - `demo/` — 4-challenge working pitch slice (`./demo.sh up`). Keep separate from `event/`.
-- `event/` — Full 18-challenge event (Network Recon 4, Web Exploitation 9, Steganography 5).
+- `event/` — Full 28-challenge event (Network Recon 4, Web Exploitation 12, Steganography 5, Cryptography 2, Forensics 3, Blue Team 2) plus the Operations campaign.
 - Branches: `main` (base), `test` (active 45+ CTFd stack + per-user browser CLI workspace), `origin/challenge-board` (alternative lightweight board).
 - **Single source of truth:** `event/ctfd-import/challenges.yml` must stay in sync with `event/recon/service.py`, `event/webapp/app.py`, `event/selftest.py`, and `event/ANSWERS.md`.
 
@@ -18,7 +18,7 @@ Seven static services plus dynamic per-user sibling containers (`ctf-shell-<slug
 | `ctfd` (`ctfd/ctfd:3.8.9`) | `8000` | `default`, `ctfd-net` | Scoreboard, accounts, 8 Gunicorn workers |
 | `db` (`mariadb:10.11`) | — | `ctfd-net` (`internal: true`) | CTFd database (`${CTFD_DB_DIR:-./.data/mysql}` host folder) |
 | `cache` (`redis:7-alpine`) | — | `ctfd-net` (`internal: true`) | CTFd sessions/cache |
-| `webapp` (Flask + Gunicorn) | `5000` | `default`, `lab-net` (`10.10.10.11`) | 9 vulnerable web routes + `/dossier` + `/static/challenges/` |
+| `webapp` (Flask + Gunicorn) | `5000` | `default`, `lab-net` (`10.10.10.11`) | 11 vulnerable web routes (`ch1`–`ch11`) + `/dossier` + `/static/challenges/` |
 | `recon` (Python sockets) | `2121,9200,7331,2100,4444,8080` | `default`, `lab-net` (`10.10.10.10`) | Round 1 TCP targets (`request_queue_size=128`) |
 | `board` (Flask + Gunicorn) | `8001` | `default` | Operations Set 1 & 2 dossier UI (`/operations`) |
 | `corp-fileshare` (Python sockets) | `10021` | `default`, `lab-net` (`10.10.10.13`) | Operations Set 1 anonymous file share (`_ip_limit` 16/96) |

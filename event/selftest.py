@@ -1,5 +1,5 @@
 """
-Automated end-to-end check for all 23 challenge flags across all 5 categories.
+Automated end-to-end check for all 28 challenge flags across all 6 categories.
 Run after `./event.sh up`. Exits non-zero if anything is broken.
 """
 import base64
@@ -57,6 +57,11 @@ EXPECTED = {
     "spy_hash": "flag{stapl3rsaurus}",
     "spy_loose_lips": "flag{g1t_n3v3r_f0rg3ts}",
     "spy_briefcase": "flag{d00r_numb3r_1s_n0t_4_p4ssw0rd}",
+    # Extras (board 25-28)
+    "blue_phish": "flag{tinkercorp-salary-check.example}",
+    "blue_night_watch": "flag{helpdesk_adm1n}",
+    "web_ch10": "flag{d0t_d0t_sl4sh_3sc4p3s_th3_f0ld3r}",
+    "web_ch11": "flag{w34k_s3cr3ts_f0rg3_b4dg3s}",
 }
 
 # The story lives only in the board's Operations section. None of these may
@@ -467,6 +472,113 @@ def main():
     except Exception as e:
         check("briefcase solvable", False, str(e))
 
+    print("\n=== Extras: Blue Team, File Clerk, Forged Badge ===")
+    import email as email_lib
+    import hmac
+
+    # Phish Tank: headers show the fake, the attachment holds the harvest site.
+    try:
+        raw_eml = download("payroll_update.eml")
+        host = EXPECTED["blue_phish"][len("flag{"):-1]
+        check("phish harvest host not readable in the raw email", host.encode() not in raw_eml)
+        msg = email_lib.message_from_bytes(raw_eml)
+        check("phish From domain is a lookalike", msg["From"].endswith("@tlnkercorp.example>"))
+        check("phish Reply-To differs from From", "quickmail.example" in msg["Reply-To"])
+        check("phish fails SPF and DMARC", "spf=fail" in msg["Authentication-Results"] and "dmarc=fail" in msg["Authentication-Results"])
+        parts = [p for p in msg.walk() if p.get_filename() == "Payroll_Verification.html"]
+        page = parts[0].get_payload(decode=True).decode() if parts else ""
+        actions = re.findall(r'<form[^>]*action="https://([^/"]+)/', page)
+        check("phish attachment form posts to the flag host", actions == [host], str(actions))
+        check("phish decoy links point at the real site", "https://www.tinkercorp.example/" in page)
+        sed_cmd = ("sed -n '/^Content-Disposition: attachment/,/^--/p' | grep -E '^[A-Za-z0-9+/=]+$' | base64 -d")
+        hinted = subprocess.run(["sh", "-c", sed_cmd], input=raw_eml, capture_output=True).stdout.decode()
+        check("phish hint 3 command decodes the attachment", f'action="https://{host}/' in hinted)
+        check("phish email carries no story", not any(w in raw_eml.decode() for w in STORY_WORDS + ("Divya",)))
+    except Exception as e:
+        check("phish tank solvable", False, str(e))
+
+    # Night Watch: brute force IP -> its successful logon -> account it created.
+    try:
+        events = [json.loads(l) for l in download("winlogon_events.jsonl").decode().splitlines()]
+        check("night watch log has a few hundred events", 250 <= len(events) <= 600, str(len(events)))
+        fails = {}
+        for e in events:
+            if e["EventID"] == 4625:
+                fails[e["IpAddress"]] = fails.get(e["IpAddress"], 0) + 1
+        top_ip = max(fails, key=fails.get)
+        check("night watch attacker has the most failed logons", not top_ip.startswith("10.") and fails[top_ip] > 3 * sorted(fails.values())[-2])
+        wins = [e for e in events if e["EventID"] == 4624 and e["IpAddress"] == top_ip]
+        check("night watch attacker gets in exactly once over RDP", len(wins) == 1 and wins[0]["LogonType"] == 10)
+        created = [e for e in events if e["EventID"] == 4720]
+        check("night watch has a decoy account creation", len(created) == 2)
+        made = [e["TargetUserName"] for e in created
+                if wins and e["SubjectUserName"] == wins[0]["TargetUserName"] and e["TimeCreated"] > wins[0]["TimeCreated"]]
+        check("night watch backdoor account is the flag", ["flag{%s}" % m for m in made] == [EXPECTED["blue_night_watch"]], str(made))
+        check("night watch grep hint matches the format", '"EventID": 4625' in download("winlogon_events.jsonl").decode())
+    except Exception as e:
+        check("night watch solvable", False, str(e))
+
+    # File Clerk: ../ escapes the public folder.
+    clerk, _ = http_get("/ch10")
+    check("ch10 lists public files", "changelog.txt" in clerk and EXPECTED["web_ch10"] not in clerk)
+    changelog, _ = http_get("/ch10/download?file=changelog.txt")
+    check("ch10 changelog names the private notes", "/srv/clerk/private/admin_notes.txt" in changelog)
+    try:
+        http_get("/ch10/download?file=admin_notes.txt")
+        check("ch10 notes not in the public folder", False)
+    except urllib.error.HTTPError as e:
+        check("ch10 notes not in the public folder", e.code == 404)
+    traversal, _ = http_get("/ch10/download?file=../private/admin_notes.txt")
+    check("ch10 path traversal flag", EXPECTED["web_ch10"] in traversal)
+    try:
+        http_get("/ch10/download?file=../../../../app/app.py")
+        check("ch10 never reads the real disk", False)
+    except urllib.error.HTTPError as e:
+        check("ch10 never reads the real disk", e.code == 404)
+
+    # Forged Badge: crack the HS256 secret with wordlist.txt, re-sign as admin.
+    try:
+        _, badge_headers = http_get("/ch11")
+        token = re.search(r"badge=([A-Za-z0-9_.-]+)", badge_headers.get("Set-Cookie", "")).group(1)
+        check("ch11 badge cookie is not HttpOnly", "HttpOnly" not in badge_headers.get("Set-Cookie", ""))
+
+        def b64e(data):
+            return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
+
+        def b64d(part):
+            return base64.urlsafe_b64decode(part + "=" * (-len(part) % 4))
+
+        h, p, sig = token.split(".")
+        check("ch11 visitor badge has role visitor", json.loads(b64d(p))["role"] == "visitor")
+        words = download("wordlist.txt").decode().split()
+        secret = [w for w in words if hmac.compare_digest(
+            hmac.new(w.encode(), f"{h}.{p}".encode(), hashlib.sha256).digest(), b64d(sig))]
+        check("ch11 secret is in wordlist.txt", len(secret) == 1)
+        starter = download("jwt_starter.py").decode()
+        check("ch11 starter has one blank", starter.count("____") == 1)
+        with tempfile.TemporaryDirectory() as tmp:
+            with open(os.path.join(tmp, "wordlist.txt"), "w") as f:
+                f.write("\n".join(words) + "\n")
+            with open(os.path.join(tmp, "solved.py"), "w") as f:
+                f.write(starter.replace("____", "word").replace('NEW_ROLE = "visitor"', 'NEW_ROLE = "admin"'))
+            out = subprocess.run([sys.executable, "-I", "solved.py", token], cwd=tmp, capture_output=True, text=True).stdout
+        forged = out.split()[-1] if out.split() else ""
+
+        def badge_page(value):
+            req = urllib.request.Request(WEB_BASE + "/ch11")
+            req.add_header("Cookie", "badge=" + value)
+            with urllib.request.urlopen(req, timeout=5) as r:
+                return r.read().decode()
+
+        check("ch11 visitor badge has no flag", EXPECTED["web_ch11"] not in badge_page(token))
+        check("ch11 starter forges an admin badge", EXPECTED["web_ch11"] in badge_page(forged), out.strip())
+        unsigned = b64e(b'{"alg":"none","typ":"JWT"}') + "." + b64e(b'{"role":"admin"}') + "."
+        check("ch11 rejects alg none", EXPECTED["web_ch11"] not in badge_page(unsigned))
+        edited = h + "." + b64e(b'{"role":"admin"}') + "." + sig
+        check("ch11 rejects an edited role with the old signature", EXPECTED["web_ch11"] not in badge_page(edited))
+    except Exception as e:
+        check("forged badge solvable", False, str(e))
+
     print("\n=== Challenge board ===")
     board_base = "http://localhost:8001"
 
@@ -482,7 +594,7 @@ def main():
     try:
         with urllib.request.urlopen(board_base + "/", timeout=5) as r:
             board = r.read().decode()
-        check("board lists all 24 challenges", board.count('class="card"') == 24)
+        check("board lists all 28 challenges", board.count('class="card"') == 28)
         check("board index shows prepares-for badges", board.count('class="badge"') == 6)
         check("board index has no campaign story text", not any(w in board for w in STORY_WORDS))
         check("board accepts a correct flag", board_submit(1, EXPECTED["recon_diagnostics"]))
@@ -490,6 +602,8 @@ def main():
             (19, "spy_cipher", "The Agent&#39;s Cipher"), (20, "spy_redacted", "Redacted"),
             (21, "spy_logbook", "The Logbook"), (22, "spy_hash", "Crack the Hash"),
             (23, "spy_loose_lips", "Loose Lips"), (24, "spy_briefcase", "Locked Briefcase"),
+            (25, "blue_phish", "Phish Tank"), (26, "blue_night_watch", "Night Watch"),
+            (27, "web_ch10", "File Clerk"), (28, "web_ch11", "Forged Badge"),
         )
         for number, key, title in spy_board:
             name = title.replace("&#39;", "'")

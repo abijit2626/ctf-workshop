@@ -111,7 +111,7 @@ class ChallengesYmlConsistency(unittest.TestCase):
 
         with open(_load.EVENT_DIR / "ctfd-import/challenges.yml", encoding="utf-8") as f:
             data = yaml.safe_load(f)["challenges"]
-        self.assertEqual(len(data), 24)
+        self.assertEqual(len(data), 28)
         for ch in data:
             for key in ("title", "category", "value", "flag"):
                 self.assertIn(key, ch)

@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html>
+<head><title>Visitor Badge</title></head>
+<body style="font-family: sans-serif; max-width: 600px; margin: 40px auto;">
+  <h1>Visitor Badge</h1>
+  <p>Your digital badge is stored in the <code>badge</code> cookie.</p>
+  {% if error %}
+    <p style="color: red;">{{ error }} You have been given a fresh visitor badge.</p>
+  {% endif %}
+  <p>Signed in as <strong>{{ name }}</strong>, role: <strong>{{ role }}</strong></p>
+
+  {% if flag %}
+    <p style="color: green;"><strong>Server room unlocked.</strong> {{ flag }}</p>
+  {% else %}
+    <p>Server room: <strong>admins only</strong>.</p>
+  {% endif %}
+
+  <p><a href="/">Back home</a></p>
+</body>
+</html>
