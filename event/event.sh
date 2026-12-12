@@ -299,13 +299,8 @@ up() {
     echo "==> Starting containers (using cached/built images)..."
     dc up -d --remove-orphans
     lab_firewall apply
-    echo "==> Running self-test (24 challenges + Operations + CTFd)..."
-    if ! python3 selftest.py; then
-        echo ""
-        echo "Self-test FAILED - do not run the event yet. See failures above."
-        echo "Try: docker compose logs, then './event.sh down && ./event.sh up'"
-        exit 1
-    fi
+    # Import before the self-test: the importer waits for CTFd and does its
+    # first-time setup, and the self-test's shell login check needs a set-up CTFd.
     echo "==> Setting up / syncing CTFd challenges for ${ip}..."
     ctfd_pub="$(env_val CTFD_PUBLIC_URL)"
     portal_pub="$(env_val PORTAL_PUBLIC_URL)"
@@ -313,6 +308,13 @@ up() {
     CTFD_PUBLIC_URL="$ctfd_pub" PORTAL_PUBLIC_URL="$portal_pub" SHELL_PUBLIC_URL="$shell_pub" \
     INTRANET_PUBLIC_URL="$(env_val INTRANET_PUBLIC_URL)" NIGHTINGALE_PUBLIC_URL="$(env_val NIGHTINGALE_PUBLIC_URL)" \
         python3 ctfd-import/import_ctfd.py "$ip" "http://localhost:8000"
+    echo "==> Running self-test (28 challenges + Operations + CTFd)..."
+    if ! python3 selftest.py; then
+        echo ""
+        echo "Self-test FAILED - do not run the event yet. See failures above."
+        echo "Try: docker compose logs, then './event.sh down && ./event.sh up'"
+        exit 1
+    fi
     start_dashboard_bg
     print_cheatsheet
 }
@@ -345,13 +347,6 @@ quick_tunnel() {
     echo "==> Starting stack with Cloudflare Quick Tunnels (no domain needed)..."
     docker compose -f docker-compose.yml -f docker-compose.quick-tunnel.yml up -d
     lab_firewall apply
-    echo "==> Running self-test (24 challenges + Operations + CTFd)..."
-    if ! python3 selftest.py; then
-        echo ""
-        echo "Self-test FAILED - do not run the event yet. See failures above."
-        echo "Try: docker compose logs, then './event.sh down && ./event.sh quick-tunnel'"
-        exit 1
-    fi
     echo "==> Waiting for trycloudflare.com URLs..."
     ctf_url="$(wait_quick_tunnel_url tunnel-ctf)" || {
         echo "ERROR: Could not read URL from tunnel-ctf logs. Check: docker compose -f docker-compose.yml -f docker-compose.quick-tunnel.yml logs tunnel-ctf" >&2
@@ -373,6 +368,13 @@ quick_tunnel() {
     CTFD_PUBLIC_URL="$ctf_url" PORTAL_PUBLIC_URL="$portal_url" \
     INTRANET_PUBLIC_URL="$intranet_url" NIGHTINGALE_PUBLIC_URL="$nightingale_url" \
         python3 ctfd-import/import_ctfd.py "$ip" "http://localhost:8000"
+    echo "==> Running self-test (28 challenges + Operations + CTFd)..."
+    if ! python3 selftest.py; then
+        echo ""
+        echo "Self-test FAILED - do not run the event yet. See failures above."
+        echo "Try: docker compose logs, then './event.sh down && ./event.sh quick-tunnel'"
+        exit 1
+    fi
     start_dashboard_bg
     CTFD_PUBLIC_URL="$ctf_url" PORTAL_PUBLIC_URL="$portal_url" \
     INTRANET_PUBLIC_URL="$intranet_url" NIGHTINGALE_PUBLIC_URL="$nightingale_url" print_cheatsheet

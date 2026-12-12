@@ -48,7 +48,7 @@ Seven static services plus dynamic per-user sibling containers (`ctf-shell-<slug
 ## Commands (`cd event`)
 
 - `./event.sh prepare` — Run once online: pulls `ctfd/db/cache`, builds `recon`, `webapp`, `shell-launcher`, `shell-spawner`, and `ctf-student-shell:latest`.
-- `./event.sh up` — Offline-safe start: generates `.env` if missing, boots stack, runs `selftest.py`, runs `import_ctfd.py` (prompts for CTFd passwords, backfills/updates `<SERVER_IP>`).
+- `./event.sh up` — Offline-safe start: generates `.env` if missing, boots stack, runs `import_ctfd.py` (prompts for CTFd passwords, backfills/updates `<SERVER_IP>`), then runs `selftest.py` (its shell login check needs a set-up CTFd).
 - `./event.sh reset` — Restarts only `recon` and `webapp` + runs `selftest.py` (preserves CTFd accounts/scores).
 - `./event.sh test` / `./event.sh status` / `./event.sh down` — Self-test, status/cheat sheet, clean stop.
 - `python3 -m unittest discover -s tests` (from `event/`, needs `aiohttp` and `PyYAML`; no Docker or CTFd required) — unit tests for launcher/spawner/importer logic.

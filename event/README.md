@@ -35,7 +35,7 @@ cd event
 ./event.sh up
 ```
 
-This generates `event/.env` secrets (if missing), creates `event/.data/mysql` (or `CTFD_DB_DIR`) for MariaDB persistence, starts CTFd + MariaDB + Redis + `webapp` + `recon` + `board` (`:8001` Operations UI) + `corp/*` (`10021, 10080, 10022, 10090`) + `shell-launcher`/`shell-spawner`, applies Linux bridge isolation rules (prompts for `sudo` once), runs automated checks across **all 28 challenge flags + Operations Set 1 & 2**, prompts you for the CTFd admin password (and optional test `player` password), imports all 28 challenges + files with `<SERVER_IP>` filled in, and prints the exact IP/ports to give participants.
+This generates `event/.env` secrets (if missing), creates `event/.data/mysql` (or `CTFD_DB_DIR`) for MariaDB persistence, starts CTFd + MariaDB + Redis + `webapp` + `recon` + `board` (`:8001` Operations UI) + `corp/*` (`10021, 10080, 10022, 10090`) + `shell-launcher`/`shell-spawner`, applies Linux bridge isolation rules (prompts for `sudo` once), prompts you for the CTFd admin password (and optional test `player` password), imports all 28 challenges + files with `<SERVER_IP>` filled in, runs automated checks across **all 28 challenge flags + Operations Set 1 & 2 + CTFd**, and prints the exact IP/ports to give participants.
 
 Other commands:
 ```bash
