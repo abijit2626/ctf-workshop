@@ -21,6 +21,8 @@ import urllib.error
 import urllib.request
 import urllib.parse
 
+import yaml
+
 WEB_BASE = "http://localhost:5000"
 CTFD_BASE = "http://localhost:8000"
 SHELL_BASE = "http://localhost:7681"
@@ -792,6 +794,57 @@ def main():
             check("progress module is served", b"window.Progress" in r.read())
     except Exception as e:
         check("operations engine reachable", False, str(e))
+
+
+    print("\n=== Operations in CTFd (import plan) ===")
+    try:
+        sys.path.insert(0, os.path.join(BASE_DIR, "ctfd-import"))
+        sys.dont_write_bytecode = True
+        from import_ctfd import build_operation_challenges, render_description
+        with open(os.path.join(BASE_DIR, "ctfd-import", "operations.yml"), encoding="utf-8") as f:
+            plan = build_operation_challenges(yaml.safe_load(f))
+        with open(os.path.join(BASE_DIR, "ctfd-import", "challenges.yml"), encoding="utf-8") as f:
+            practice = yaml.safe_load(f)["challenges"]
+        stages = [c for c in plan if c["title"].startswith("Op ")]
+        check("import plan: 14 stages + 2 finals + 2 debriefs", len(stages) == 14 and len(plan) == 18)
+        check("import plan: stage flags match the corp host",
+              [c["flag"] for c in stages] == [f for flags in OP_FLAGS.values() for f in flags])
+        chain = all(plan[i]["requires"] == plan[i - 1]["title"] for i in range(1, len(plan))
+                    if "debrief" not in plan[i]["title"] and "debrief" not in plan[i - 1]["title"])
+        check("import plan: every stage unlocks only after the one before",
+              plan[0]["requires"] is None and chain)
+        set2_start = next(c for c in plan if c["title"].startswith("Op 3.1"))
+        check("import plan: Set 2 opens after the Set 1 final", set2_start["requires"] == "Set 1 final: Infiltration")
+        frags = re.findall(r"Fragment recovered:\*\* `([^`]+)`", "\n".join(c["description"] for c in plan))
+        check("import plan: all nine fragments shown once, in order",
+              frags == ["[1/4] THE", "[2/4] NEST", "[3/4] IS", "[4/4] OPEN",
+                        "[5/9] THIS", "[6/9] WAS", "[7/9] YOUR", "[8/9] ENTRY", "[9/9] TEST"], str(frags))
+        by_title = {c["title"]: c for c in plan}
+        f1, f2 = by_title["Set 1 final: Infiltration"], by_title["Set 2 final: Nightingale"]
+        check("import plan: finals take the phrase, any capitals",
+              f1["flag"] == "THE NEST IS OPEN" and f2["flag"] == "THIS WAS YOUR ENTRY TEST"
+              and f1["flag_data"] == f2["flag_data"] == "case_insensitive")
+        debrief = by_title["Set 2 debrief: Mission Complete"]
+        check("import plan: Set 2 debrief holds the twist ending",
+              "Blackbox was TinkerHub all along" in debrief["description"]
+              and debrief["requires"] == "Set 2 final: Nightingale")
+        check("import plan: no stage description leaks its own flag",
+              all(c["flag"] not in c["description"] for c in stages))
+        check("import plan: every stage has 3 hints", all(len(c["hints"]) == 3 for c in stages))
+        rendered = render_description("\n".join(c["description"] for c in plan), "192.0.2.7",
+                                      shell_url="https://ctf.example/shell/",
+                                      intranet_url="https://intra.example", nightingale_url="https://ng.example")
+        check("import plan: tunnel links replace the intranet, portal and terminal addresses",
+              "https://intra.example" in rendered and "https://ng.example" in rendered
+              and "https://ctf.example/shell/" in rendered
+              and ":10080" not in rendered.replace("10.10.10.14:10080", "")
+              and ":10090" not in rendered and "<SERVER_IP>" not in rendered)
+        check("import plan: browser-terminal lab addresses are given for nc and ssh",
+              "10.10.10.13" in rendered and "10.10.10.15" in rendered)
+        titles = [c["title"] for c in practice + plan]
+        check("import plan: challenge titles are unique", len(titles) == len(set(titles)))
+    except Exception as e:
+        check("Operations import plan builds", False, str(e))
 
     print("\n=== Summary ===")
     failed = [name for name, ok, _ in results if not ok]

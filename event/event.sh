@@ -19,6 +19,13 @@ start_podman_socket_if_needed() {
 
 lan_ip() {
     local ip
+    # PUBLIC_HOST (env or .env) overrides auto-detection, e.g. a cloud server's
+    # public IP or DNS name, or a WSL2 host's Windows LAN IP.
+    ip="$(env_val PUBLIC_HOST)"
+    if [ -n "$ip" ]; then
+        echo "$ip"
+        return 0
+    fi
     ip="$(ip route get 1.1.1.1 2>/dev/null | awk '{for (i=1;i<=NF;i++) if ($i=="src") print $(i+1)}' || true)"
     if [ -z "$ip" ]; then
         ip="$(ip -4 -o addr show scope global 2>/dev/null | awk 'NR==1 {split($4,a,"/"); print a[1]}' || true)"
@@ -87,11 +94,13 @@ EOF
 }
 
 print_cheatsheet() {
-    local ip ctfd_pub portal_pub shell_pub
+    local ip ctfd_pub portal_pub shell_pub intranet_pub nightingale_pub
     ip="$(lan_ip)"
     ctfd_pub="$(env_val CTFD_PUBLIC_URL)"
     portal_pub="$(env_val PORTAL_PUBLIC_URL)"
     shell_pub="$(env_val SHELL_PUBLIC_URL)"
+    intranet_pub="$(env_val INTRANET_PUBLIC_URL)"
+    nightingale_pub="$(env_val NIGHTINGALE_PUBLIC_URL)"
     echo ""
     echo "=================================================================="
     echo " EVENT READY - give participants this:"
@@ -112,6 +121,8 @@ print_cheatsheet() {
         echo "------------------------------------------------------------------"
         [ -n "$ctfd_pub" ] && echo " Public CTFd (Cloudflare):      ${ctfd_pub%/}"
         [ -n "$portal_pub" ] && echo " Public Portal (Cloudflare):    ${portal_pub%/}"
+        [ -n "$intranet_pub" ] && echo " Public Intranet (Cloudflare):  ${intranet_pub%/}"
+        [ -n "$nightingale_pub" ] && echo " Public Nightingale (Cloudflare): ${nightingale_pub%/}"
         if [ -n "$shell_pub" ]; then
             echo " Public Terminal (Cloudflare):  ${shell_pub%/}/"
         elif [ -n "$ctfd_pub" ]; then
@@ -300,6 +311,7 @@ up() {
     portal_pub="$(env_val PORTAL_PUBLIC_URL)"
     shell_pub="$(env_val SHELL_PUBLIC_URL)"
     CTFD_PUBLIC_URL="$ctfd_pub" PORTAL_PUBLIC_URL="$portal_pub" SHELL_PUBLIC_URL="$shell_pub" \
+    INTRANET_PUBLIC_URL="$(env_val INTRANET_PUBLIC_URL)" NIGHTINGALE_PUBLIC_URL="$(env_val NIGHTINGALE_PUBLIC_URL)" \
         python3 ctfd-import/import_ctfd.py "$ip" "http://localhost:8000"
     start_dashboard_bg
     print_cheatsheet
@@ -321,7 +333,7 @@ wait_quick_tunnel_url() {
 }
 
 quick_tunnel() {
-    local ip ctf_url portal_url
+    local ip ctf_url portal_url intranet_url nightingale_url
     ip="$(lan_ip)"
     start_podman_socket_if_needed
     ensure_env
@@ -349,11 +361,21 @@ quick_tunnel() {
         echo "ERROR: Could not read URL from tunnel-portal logs. Check: docker compose -f docker-compose.yml -f docker-compose.quick-tunnel.yml logs tunnel-portal" >&2
         exit 1
     }
+    intranet_url="$(wait_quick_tunnel_url tunnel-intranet)" || {
+        echo "ERROR: Could not read URL from tunnel-intranet logs. Check: docker compose -f docker-compose.yml -f docker-compose.quick-tunnel.yml logs tunnel-intranet" >&2
+        exit 1
+    }
+    nightingale_url="$(wait_quick_tunnel_url tunnel-nightingale)" || {
+        echo "ERROR: Could not read URL from tunnel-nightingale logs. Check: docker compose -f docker-compose.yml -f docker-compose.quick-tunnel.yml logs tunnel-nightingale" >&2
+        exit 1
+    }
     echo "==> Setting up / syncing CTFd challenges for ${ctf_url}..."
     CTFD_PUBLIC_URL="$ctf_url" PORTAL_PUBLIC_URL="$portal_url" \
+    INTRANET_PUBLIC_URL="$intranet_url" NIGHTINGALE_PUBLIC_URL="$nightingale_url" \
         python3 ctfd-import/import_ctfd.py "$ip" "http://localhost:8000"
     start_dashboard_bg
-    CTFD_PUBLIC_URL="$ctf_url" PORTAL_PUBLIC_URL="$portal_url" print_cheatsheet
+    CTFD_PUBLIC_URL="$ctf_url" PORTAL_PUBLIC_URL="$portal_url" \
+    INTRANET_PUBLIC_URL="$intranet_url" NIGHTINGALE_PUBLIC_URL="$nightingale_url" print_cheatsheet
 }
 
 down() {

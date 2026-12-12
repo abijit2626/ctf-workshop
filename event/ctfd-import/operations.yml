@@ -13,10 +13,18 @@
 #   Set 2 "Nightingale"  = Op 3 + Op 4. Fragments [5/9]..[9/9] -> Set 2 flag.
 #                          Starts inside the IT admin account won in Op 2.
 #
-# The board checks every flag server-side and reveals a stage's fragment only
-# when its flag is correct, so fragment order is never guessed. Progress is
-# kept in the browser for now; all of it goes through board/static/progress.js
-# so a server-backed login can replace it later.
+# Two front ends read this file:
+#   - CTFd (import_ctfd.py): one category per Operation, one challenge per
+#     stage, unlocking in order, so the scoreboard and admin panel show every
+#     player's campaign progress. Fragments appear on the stage they unlock.
+#   - The board (:8001/operations): checks flags server-side and keeps
+#     progress in the player's browser (board/static/progress.js).
+#
+# Addresses: `<SERVER_IP>` is the host (LAN players). From the browser terminal
+# the corp services are on the lab network: file share 10.10.10.13, intranet
+# 10.10.10.14, ops server 10.10.10.15, Nightingale portal 10.10.10.16. Links
+# written as http://<SERVER_IP>:10080 / :10090 become the public intranet /
+# portal links when the event runs behind Cloudflare tunnels.
 #
 # Per stage: title, description, three free hints (beginner-friendly), a flag,
 # and optionally the fragment it reveals. Edit, then: docker compose restart board
@@ -58,7 +66,9 @@ sets:
         target: >
           One host. A corporate file share (a plain text service you can talk
           to with `nc`) and a staff intranet (a website). Scan the host to
-          find both. Target: `<SERVER_IP>`
+          find both. Target: `<SERVER_IP>`. From the browser terminal the
+          same services answer on the lab network at `10.10.10.13` (file
+          share) and `10.10.10.14` (intranet).
         skills:
           - "Diagnostics Port"
           - "The Agent's Cipher"
@@ -79,7 +89,8 @@ sets:
               - cost: 0
                 content: >
                   Use `nmap` to scan, then connect to each open port with
-                  `nc <SERVER_IP> <port>` and read the first lines it sends.
+                  `nc <SERVER_IP> <port>` (browser terminal: `nc 10.10.10.13
+                  <port>`) and read the first lines it sends.
               - cost: 0
                 content: >
                   The file share greets you on connect. Its welcome banner
@@ -122,7 +133,8 @@ sets:
                 content: >
                   `RETR IT_onboarding.txt` to learn the username rule and how
                   the first-day password is built. `RETR security_dossier.html`
-                  and open it in a browser.
+                  and open it in a browser (in a terminal you see its raw HTML,
+                  which is the same as the page source).
               - cost: 0
                 content: >
                   Same trick as "Redacted": most bars really removed the text,
@@ -137,7 +149,8 @@ sets:
 
           - title: "The side door"
             description: >
-              Go to the intranet. Its home page has no login link on purpose.
+              Go to the intranet (http://<SERVER_IP>:10080). Its home page has
+              no login link on purpose.
               Find the hidden login page, then sign in as the new recruit: only
               their unchanged first-day password still works. You are in.
             hints:
@@ -169,7 +182,7 @@ sets:
           stay quiet, and read other people's mess.
         target: >
           The TinkerCorp intranet, signed in as the recruit from Op 1.
-          Target: `http://<SERVER_IP>` (the intranet port you found in Op 1)
+          Target: http://<SERVER_IP>:10080 (the intranet from Op 1)
         skills:
           - "My Profile"
           - "Camera Metadata"
@@ -207,7 +220,9 @@ sets:
             hints:
               - cost: 0
                 content: >
-                  The record lists a `photo` address. Download that image file.
+                  The record lists a `photo` address. Download that image file
+                  (or in the browser terminal: `curl -o selfie.jpg
+                  http://10.10.10.14:10080<photo address>`).
                   Photos carry hidden metadata (EXIF), same as the "Camera
                   Metadata" practice challenge.
               - cost: 0
@@ -302,7 +317,8 @@ sets:
           You start in the IT admin's intranet account from Night Shift
           (`arjun.menon`, temporary password from ticket #4471). You will
           also need the corporate file share from Opening Move, and the ops
-          server: SSH on port 10022. Target: `<SERVER_IP>`
+          server: SSH on port 10022. Target: `<SERVER_IP>`. From the browser
+          terminal: file share `10.10.10.13`, ops server `10.10.10.15`.
         skills:
           - "The Logbook"
           - "Crack the Hash"
@@ -322,6 +338,11 @@ sets:
                   temporary password from ticket #4471). Under "IT admin tools",
                   download the ops gateway access log. Same idea as "The
                   Logbook": who failed many times, at an odd hour, from outside?
+                  To use command-line tools on it, fetch it into the browser
+                  terminal: `curl -c jar -d username=arjun.menon -d
+                  password=<temp password> http://10.10.10.14:10080<login page>`
+                  then `curl -b jar -o ops_gateway.log
+                  http://10.10.10.14:10080/admin/files/ops_gateway.log`.
               - cost: 0
                 content: >
                   `grep '" 401 ' ops_gateway.log | awk '{print $1}' | sort |
@@ -375,7 +396,8 @@ sets:
             hints:
               - cost: 0
                 content: >
-                  `ssh nightjar@<SERVER_IP> -p 10022` and type the password from
+                  `ssh nightjar@<SERVER_IP> -p 10022` (browser terminal: `ssh
+                  nightjar@10.10.10.15 -p 10022`) and type the password from
                   the last stage (nothing shows while you type). Then `ls -la`
                   shows hidden files too: their names start with a dot.
               - cost: 0
@@ -405,8 +427,9 @@ sets:
           matters: what is Nightingale?
         target: >
           The ops server (SSH, port 10022) and the Nightingale portal (a
-          website on port 10090), using what you found in Second Visitor.
-          Target: `<SERVER_IP>`
+          website: http://<SERVER_IP>:10090), using what you found in Second
+          Visitor. Target: `<SERVER_IP>`; from the browser terminal the ops
+          server is `10.10.10.15`.
         skills:
           - "Redacted"
           - "Locked Briefcase"
@@ -419,7 +442,7 @@ sets:
             hints:
               - cost: 0
                 content: >
-                  The portal is at `http://<SERVER_IP>:10090`. Sign in with
+                  The portal is at http://<SERVER_IP>:10090 . Sign in with
                   `PORTAL_USER` and `PORTAL_PASS` from the deleted
                   `secrets.env`.
               - cost: 0
@@ -476,7 +499,8 @@ sets:
                   Print the memo on screen instead: `unzip -p
                   /srv/nightingale/briefcase.zip` asks for the password. Or copy
                   the zip to your own computer with `scp -P 10022
-                  nightjar@<SERVER_IP>:/srv/nightingale/briefcase.zip .`
+                  nightjar@<SERVER_IP>:/srv/nightingale/briefcase.zip .` (from
+                  the browser terminal use `10.10.10.15` and save it to `~/`).
               - cost: 0
                 content: >
                   Project name plus the asset number's digits:
