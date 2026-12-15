@@ -1,5 +1,5 @@
 """
-TinkerHub CTF - files for the extra challenges (board 25-28).
+TinkerHub CTF - files for the extra challenges (board 25-33).
 
 Regenerates every downloadable file for these challenges, deterministically,
 straight into webapp/static/challenges/. Organizer-only script - not shown to
@@ -14,8 +14,16 @@ Files written:
                             JSON event per line)
   jwt_starter.py          - Forged Badge (crack a weak JWT secret with
                             wordlist.txt, then re-sign the badge)
+  sysmon_process.jsonl    - Encoded Command (Sysmon process log; Word starts
+                            PowerShell with a twice-encoded command)
+  dns_queries.log         - Slow Leak (resolver log; one PC smuggles a file
+                            out in base32 subdomain chunks)
+  ecb_helper.py           - Cut & Paste (HTTP + block helpers, no answer)
+  door_capture.txt        - Lockpick (annotated hex dump of one door-panel
+                            session with the recon door controller)
 
-File Clerk and Forged Badge themselves are routes in webapp/app.py.
+File Clerk, Forged Badge, Cut & Paste and Double Spend are routes in
+webapp/app.py (/ch10-/ch13); Lockpick's server is in recon/service.py.
 
 All names, people and companies are fictional. Domains use the reserved
 .example top-level domain and external IPs come from the documentation
@@ -23,6 +31,7 @@ ranges (198.51.100.0/24, 203.0.113.0/24), so none can belong to a real host.
 """
 import base64
 import datetime
+import gzip
 import json
 import os
 import random
@@ -320,8 +329,274 @@ def make_jwt_starter():
     write_text("jwt_starter.py", JWT_STARTER)
 
 
+# --- 4. Encoded Command ----------------------------------------------------------
+
+FLAG_ENCODED = "flag{3nc0d3d_tw1c3_st1ll_c4ught}"
+WORKSTATION = "TC-WS-042.tinkercorp.local"
+WS_USER = "TINKERCORP\\r.unni"
+
+# Stage 2 is an inert training sample: assignments and comments only, it does
+# nothing if run. 203.0.113.0/24 is a documentation range.
+STAGE2 = f"""\
+# stage 2 - training sample, the live payload was removed by the IR team
+$beacon   = 'http://203.0.113.45:8443/api/check-in'
+$interval = 300
+$implant  = '{FLAG_ENCODED}'
+# next: persist with a scheduled task named 'OneDrive Sync Helper'
+"""
+
+
+def ps_encoded(script):
+    """What powershell.exe -EncodedCommand expects: Base64 of UTF-16LE text."""
+    return base64.b64encode(script.encode("utf-16-le")).decode()
+
+
+def gzip_b64(text):
+    return base64.b64encode(gzip.compress(text.encode(), mtime=0)).decode()
+
+
+def make_encoded_command_challenge():
+    rng = random.Random(4242)
+    stage1 = (
+        f"$s='{gzip_b64(STAGE2)}';"
+        "$d=New-Object IO.Compression.GZipStream([IO.MemoryStream][Convert]::FromBase64String($s),"
+        "[IO.Compression.CompressionMode]::Decompress);"
+        "IEX (New-Object IO.StreamReader($d)).ReadToEnd()"
+    )
+    decoy = "Get-Service CcmExec | Select-Object Status, StartType | ConvertTo-Json -Compress"
+    day = datetime.datetime(2026, 11, 24, tzinfo=datetime.timezone.utc)
+    events = []
+    pid = [4000]
+
+    def proc(t, image, cmd, parent_image, parent_cmd, parent_pid, user=WS_USER):
+        pid[0] += rng.randint(4, 60)
+        events.append((t, {
+            "UtcTime": t.strftime("%Y-%m-%d %H:%M:%S.") + f"{rng.randint(0, 999):03d}",
+            "EventID": 1,
+            "Computer": WORKSTATION,
+            "User": user,
+            "ProcessId": pid[0],
+            "Image": image,
+            "CommandLine": cmd,
+            "ParentProcessId": parent_pid,
+            "ParentImage": parent_image,
+            "ParentCommandLine": parent_cmd,
+        }))
+        return pid[0]
+
+    def t(h, m, s=0):
+        return day + datetime.timedelta(hours=h, minutes=m, seconds=s)
+
+    explorer = "C:\\Windows\\explorer.exe"
+    sys32 = "C:\\Windows\\System32\\"
+    ps = sys32 + "WindowsPowerShell\\v1.0\\powershell.exe"
+    exp_pid = proc(t(8, 51, 2), explorer, explorer, sys32 + "userinit.exe", sys32 + "userinit.exe", 712)
+    apps = [
+        ("C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe", '"chrome.exe"'),
+        ("C:\\Program Files\\Microsoft Office\\root\\Office16\\OUTLOOK.EXE", '"OUTLOOK.EXE"'),
+        ("C:\\Users\\r.unni\\AppData\\Local\\Microsoft\\Teams\\current\\Teams.exe", '"Teams.exe" --system-initiated'),
+        (sys32 + "notepad.exe", 'notepad.exe "C:\\Users\\r.unni\\Desktop\\todo.txt"'),
+        (sys32 + "calc.exe", "calc.exe"),
+        ("C:\\Program Files\\Microsoft Office\\root\\Office16\\EXCEL.EXE", '"EXCEL.EXE" "C:\\Users\\r.unni\\Documents\\budget_q4.xlsx"'),
+    ]
+    for _ in range(140):
+        image, cmd = rng.choice(apps)
+        proc(t(rng.randint(9, 17), rng.randint(0, 59), rng.randint(0, 59)), image, cmd, explorer, explorer, exp_pid)
+    services = sys32 + "services.exe"
+    for _ in range(60):
+        proc(t(rng.randint(8, 18), rng.randint(0, 59), rng.randint(0, 59)), sys32 + "svchost.exe",
+             sys32 + "svchost.exe -k netsvcs -p", services, services, 688, user="NT AUTHORITY\\SYSTEM")
+    # Decoy 1: IT's inventory script (plain -File, no encoding).
+    proc(t(9, 30, 11), ps, ps + " -NoProfile -ExecutionPolicy Bypass -File \\\\tc-fs01\\it$\\inventory.ps1",
+         sys32 + "svchost.exe", sys32 + "svchost.exe -k netsvcs -p -s Schedule", 1204, user="NT AUTHORITY\\SYSTEM")
+    # Decoy 2: the management agent really does use -EncodedCommand, harmlessly.
+    ccm = sys32 + "CCM\\CcmExec.exe"
+    for h in (10, 14):
+        proc(t(h, 5, 40), ps, f"{ps} -NoLogo -NonInteractive -EncodedCommand {ps_encoded(decoy)}", ccm, ccm, 2288,
+             user="NT AUTHORITY\\SYSTEM")
+    # The attack: a macro in an emailed document starts hidden PowerShell.
+    word = "C:\\Program Files\\Microsoft Office\\root\\Office16\\WINWORD.EXE"
+    word_cmd = f'"{word}" /n "C:\\Users\\r.unni\\Downloads\\Invoice_TC-88213.docm" /o ""'
+    word_pid = proc(t(11, 47, 3), word, word_cmd, explorer, explorer, exp_pid)
+    ps_cmd = f"powershell.exe -nop -w hidden -enc {ps_encoded(stage1)}"
+    ps_pid = proc(t(11, 47, 9), ps, ps_cmd, word, word_cmd, word_pid)
+    for i, child in enumerate(("whoami.exe /all", "net.exe group \"Domain Admins\" /domain",
+                               "nltest.exe /dclist:tinkercorp.local", 'schtasks.exe /create /tn "OneDrive Sync Helper" /sc hourly /tr powershell.exe')):
+        image = sys32 + child.split()[0]
+        proc(t(11, 47, 31 + 6 * i), image, child, ps, ps_cmd, ps_pid)
+    events.sort(key=lambda pair: pair[1]["UtcTime"])
+    write_text("sysmon_process.jsonl", "".join(json.dumps(e) + "\n" for _, e in events))
+
+
+# --- 5. Slow Leak -------------------------------------------------------------------
+
+FLAG_SLOW_LEAK = "flag{dns_1s_4_l34ky_p1p3}"
+EXFIL_HOST = "10.20.3.88"
+EXFIL_ZONE = "t.cdn-metrics.example"
+EXFIL_CHUNK = 30  # base32 characters per label
+
+LEAKED_FILE = f"""\
+FILE q4_payroll_summary.csv
+dept,headcount,monthly_total_inr
+engineering,41,4920000
+facilities,9,612000
+finance,7,588000
+sales,23,2116000
+# export key: {FLAG_SLOW_LEAK}
+"""
+
+
+def make_slow_leak_challenge():
+    rng = random.Random(8080)
+    data = LEAKED_FILE.encode()
+    data += b" " * (-len(data) % 5)  # whole base32 groups, so no '=' padding is needed
+    encoded = base64.b32encode(data).decode().lower()
+    chunks = [encoded[i:i + EXFIL_CHUNK] for i in range(0, len(encoded), EXFIL_CHUNK)]
+    day = datetime.datetime(2026, 11, 22, tzinfo=datetime.timezone.utc)
+    lines = []
+
+    def log(when, client, qtype, name, rcode="NOERROR"):
+        lines.append((when, f"{when.strftime('%Y-%m-%dT%H:%M:%S')}.{rng.randint(0, 999):03d}Z {client} {qtype} {name} {rcode}"))
+
+    normal = ["intranet.tinkercorp.local", "mail.tinkercorp.local", "tc-fs01.tinkercorp.local",
+              "www.search-engine.example", "news.example", "cdn.video-site.example", "login.office-suite.example",
+              "teams.chat-app.example", "update.os-vendor.example", "time.ntp.example", "api.weather.example",
+              "static.cdn-metrics.example"]
+    clients = [f"10.20.{rng.randint(1, 4)}.{rng.randint(10, 200)}" for _ in range(30)] + [EXFIL_HOST]
+    for _ in range(1500):
+        when = day + datetime.timedelta(seconds=rng.randint(8 * 3600, 18 * 3600))
+        name = rng.choice(normal)
+        log(when, rng.choice(clients), rng.choice(["A", "A", "A", "AAAA"]), name,
+            "NXDOMAIN" if rng.random() < 0.02 else "NOERROR")
+    # Decoy: antivirus cloud lookups also put long random-looking hex into names.
+    for _ in range(60):
+        when = day + datetime.timedelta(seconds=rng.randint(8 * 3600, 18 * 3600))
+        digest = "%032x" % rng.getrandbits(128)
+        log(when, rng.choice(clients[:30]), "A", f"{digest}.avqs.av-vendor.example")
+    # The leak: one chunk every few seconds, retries on timeouts, out of order.
+    order = list(range(len(chunks)))
+    for i in range(0, len(order) - 1, 3):
+        if rng.random() < 0.6:
+            order[i], order[i + 1] = order[i + 1], order[i]
+    order += rng.sample(range(len(chunks)), 5)  # retried chunks arrive twice
+    when = day + datetime.timedelta(hours=13, minutes=2, seconds=7)
+    for n in order:
+        when += datetime.timedelta(seconds=rng.randint(3, 9))
+        log(when, EXFIL_HOST, "TXT", f"{n:03d}-{chunks[n]}.{EXFIL_ZONE}", rng.choice(["NXDOMAIN", "NOERROR"]))
+    lines.sort(key=lambda pair: pair[1])
+    write_text("dns_queries.log", "".join(line + "\n" for _, line in lines))
+
+
+# --- 6. Cut & Paste helper ---------------------------------------------------------
+
+ECB_HELPER = '''\
+"""
+Cut & Paste helper. Python 3 standard library only. It does NOT solve the
+challenge: it only saves you typing while you experiment.
+
+    python3 -i ecb_helper.py          # then call the functions below
+
+    c = register("alice")             # the profile cookie for that name, as bytes
+    show(c)                           # print it as 16-byte blocks
+    check(c)                          # send a cookie back; prints who the server thinks you are
+
+register() takes any Python string, so names can hold characters you
+cannot type into a web form, for example "A" * 11 + "\\x05".
+"""
+import urllib.parse
+import urllib.request
+
+BASE = "http://10.10.10.11:5000"  # the web portal, as seen from the browser terminal
+BLOCK = 16
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+_opener = urllib.request.build_opener(_NoRedirect)
+
+
+def register(name):
+    data = urllib.parse.urlencode({"name": name}).encode("latin-1")
+    try:
+        resp = _opener.open(BASE + "/ch12/register", data=data, timeout=5)
+    except urllib.error.HTTPError as e:  # the 302 back to /ch12 lands here
+        resp = e
+    for header in resp.headers.get_all("Set-Cookie") or []:
+        if header.startswith("profile="):
+            return bytes.fromhex(header.split("=", 1)[1].split(";")[0])
+    raise RuntimeError("no profile cookie came back - is the name allowed?")
+
+
+def show(cookie):
+    for i in range(0, len(cookie), BLOCK):
+        print(f"block {i // BLOCK}: {cookie[i:i + BLOCK].hex()}")
+
+
+def check(cookie):
+    req = urllib.request.Request(BASE + "/ch12", headers={"Cookie": "profile=" + cookie.hex()})
+    page = urllib.request.urlopen(req, timeout=5).read().decode()
+    for line in page.splitlines():
+        if "Signed in" in line or "flag{" in line or "rejected" in line:
+            print(line.strip())
+    return page
+'''
+
+
+def make_ecb_helper():
+    write_text("ecb_helper.py", ECB_HELPER)
+
+
+# --- 7. Lockpick capture --------------------------------------------------------------
+
+DOOR_MAGIC = b"TD"
+DOOR_VERSION = 1
+
+
+def door_packet(cmd, seq, payload):
+    """Same framing as recon/service.py: magic, version, cmd, seq, len, payload, xor."""
+    body = DOOR_MAGIC + bytes([DOOR_VERSION, cmd, seq, len(payload)]) + payload
+    check = 0
+    for b in body:
+        check ^= b
+    return body + bytes([check])
+
+
+def hexline(direction, packet):
+    return direction + " " + " ".join(f"{b:02x}" for b in packet)
+
+
+def make_door_capture():
+    token = bytes.fromhex("5e17a0c4")
+    exchange = [
+        (">>", door_packet(0x01, 1, b"panel-07")),
+        ("<<", door_packet(0x81, 1, token)),
+        (">>", door_packet(0x02, 2, token)),
+        ("<<", door_packet(0x82, 2, b"front:locked lobby:locked server-room:locked")),
+        (">>", door_packet(0x03, 3, token + b"lobby")),
+        ("<<", door_packet(0x83, 3, b"lobby:open for 10s")),
+        (">>", door_packet(0x04, 4, token)),
+        ("<<", door_packet(0x84, 4, b"bye")),
+    ]
+    out = [
+        "# Capture: door panel 07 talking to the door controller (TCP port 5151).",
+        "# Recorded Fri 20 Nov 2026 08:59. One line per message:",
+        "#   >> panel to controller     << controller to panel",
+        "# Bytes are hex. Nothing else was on the wire.",
+        "",
+    ]
+    out += [hexline(d, p) for d, p in exchange]
+    write_text("door_capture.txt", "\n".join(out) + "\n")
+
+
 if __name__ == "__main__":
     os.makedirs(OUT_DIR, exist_ok=True)
     make_phish_challenge()
     make_night_watch_challenge()
     make_jwt_starter()
+    make_encoded_command_challenge()
+    make_slow_leak_challenge()
+    make_ecb_helper()
+    make_door_capture()

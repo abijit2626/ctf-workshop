@@ -16,6 +16,7 @@ published-port host works identically everywhere.
 Stdlib only, no external deps, fully offline at runtime.
 """
 import ipaddress
+import os
 import socketserver
 import threading
 import time
@@ -24,6 +25,7 @@ FLAG_DIAGNOSTICS = "flag{n3tw0rk_r3c0n_1s_ez}"
 FLAG_ANON_FTP = "flag{an0n_ftp_no_p4ssw0rd}"
 FLAG_SECRET_CMD = "flag{s3nd_th3_r1ght_str1ng}"
 FLAG_HOST_HEADER = "flag{h0st_h34d3r_l34k}"
+FLAG_DOOR = "flag{h4nd_r0ll3d_pr0t0c0l_p1ck3d}"
 
 SECRET_PHRASE = "OPEN SESAME"
 MAX_LINE_BYTES = 4096
@@ -234,6 +236,103 @@ class HostHeaderHandler(socketserver.StreamRequestHandler):
             pass
 
 
+# --- Challenge (hard): binary door-control protocol (port 5151) -----------
+# Frame: "TD" | version 1 | command | sequence | payload length | payload |
+# checksum (XOR of every byte before it). Replies reuse the request's sequence
+# number and set the command's high bit. Players get one captured panel
+# session (door_capture.txt) and must speak the protocol themselves.
+
+DOOR_PORT = 5151
+DOOR_MAGIC = b"TD"
+DOOR_VERSION = 1
+DOOR_TOKEN_LEN = 4
+MAX_DOOR_MESSAGES = 32
+DOORS = ("front", "lobby", "server-room")
+CMD_HELLO, CMD_STATUS, CMD_OPEN, CMD_BYE, CMD_ERROR = 0x01, 0x02, 0x03, 0x04, 0xEE
+
+
+def door_packet(cmd: int, seq: int, payload: bytes) -> bytes:
+    body = DOOR_MAGIC + bytes([DOOR_VERSION, cmd, seq & 0xFF, len(payload)]) + payload
+    check = 0
+    for b in body:
+        check ^= b
+    return body + bytes([check])
+
+
+def _recv_exact(sock, n: int, deadline: float) -> bytes:
+    data = bytearray()
+    while len(data) < n:
+        rem = _remaining_timeout(deadline)
+        if rem <= 0:
+            return b""
+        sock.settimeout(rem)
+        chunk = sock.recv(n - len(data))
+        if not chunk:
+            return b""
+        data.extend(chunk)
+    return bytes(data)
+
+
+class DoorControlHandler(socketserver.BaseRequestHandler):
+    def reply(self, cmd, seq, payload):
+        self.request.sendall(door_packet(cmd, seq, payload))
+
+    def handle(self):
+        deadline = time.monotonic() + MAX_SESSION_SEC
+        token = None
+        expected_seq = 1
+        try:
+            for _ in range(MAX_DOOR_MESSAGES):
+                header = _recv_exact(self.request, 6, deadline)
+                if not header:
+                    return
+                if header[:2] != DOOR_MAGIC:
+                    self.reply(CMD_ERROR, 0, b"bad magic: every message starts with TD")
+                    return
+                rest = _recv_exact(self.request, header[5] + 1, deadline)
+                if not rest:
+                    return
+                version, cmd, seq = header[2], header[3], header[4]
+                payload, check = rest[:-1], rest[-1]
+                if door_packet(cmd, seq, payload)[-1] != check or version != DOOR_VERSION:
+                    self.reply(CMD_ERROR, seq, b"bad checksum or version")
+                    continue
+                if seq != expected_seq:
+                    self.reply(CMD_ERROR, seq, b"bad sequence number, expected %d" % expected_seq)
+                    continue
+                expected_seq = (expected_seq + 1) & 0xFF
+                if cmd == CMD_HELLO:
+                    if not 1 <= len(payload) <= 32:
+                        self.reply(CMD_ERROR, seq, b"hello needs a panel name")
+                        continue
+                    token = os.urandom(DOOR_TOKEN_LEN)
+                    self.reply(0x80 | cmd, seq, token)
+                    continue
+                if token is None:
+                    self.reply(CMD_ERROR, seq, b"say hello first")
+                    continue
+                if payload[:DOOR_TOKEN_LEN] != token:
+                    self.reply(CMD_ERROR, seq, b"bad session token")
+                    continue
+                arg = payload[DOOR_TOKEN_LEN:].decode(errors="replace")
+                if cmd == CMD_STATUS:
+                    self.reply(0x80 | cmd, seq, " ".join(f"{d}:locked" for d in DOORS).encode())
+                elif cmd == CMD_OPEN:
+                    if arg not in DOORS:
+                        self.reply(CMD_ERROR, seq, b"no such door")
+                    elif arg == "server-room":
+                        self.reply(0x80 | cmd, seq, f"server-room:open for 10s {FLAG_DOOR}".encode())
+                    else:
+                        self.reply(0x80 | cmd, seq, f"{arg}:open for 10s".encode())
+                elif cmd == CMD_BYE:
+                    self.reply(0x80 | cmd, seq, b"bye")
+                    return
+                else:
+                    self.reply(CMD_ERROR, seq, b"unknown command")
+        except OSError:
+            return
+
+
 class ThreadingTCPServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
     allow_reuse_address = True
     daemon_threads = True
@@ -285,6 +384,7 @@ PORT_HANDLERS = {
     2100: AnonFTPHandler,
     4444: SecretCommandHandler,
     8080: HostHeaderHandler,
+    DOOR_PORT: DoorControlHandler,
 }
 
 

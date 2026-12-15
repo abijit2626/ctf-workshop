@@ -12,6 +12,8 @@ ch8 : SQL injection login       - ' OR '1'='1' -- style bypass
 ch9 : reflected XSS             - injected script reads a flag out of a cookie
 ch10: path traversal           - ../ escapes a download folder (fake, in-memory files)
 ch11: weak JWT secret           - crack the HS256 badge secret, re-sign as admin
+ch12: AES-ECB cut and paste     - rearrange encrypted profile blocks into role=admin
+ch13: race condition            - redeem a one-time voucher twice at the same moment
 dossier : fake redaction        - flag "redacted" with black-on-black styling only
 
 Flask + in-memory sqlite (used only for ch8), no external services, offline.
@@ -21,9 +23,16 @@ import binascii
 import hashlib
 import hmac
 import json
+import os
 import posixpath
+import secrets
 import sqlite3
-from flask import Flask, render_template, request, g, make_response
+import tempfile
+import threading
+import time
+import zlib
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+from flask import Flask, render_template, request, g, make_response, redirect
 
 app = Flask(__name__)
 
@@ -39,6 +48,8 @@ FLAGS = {
     "ch9": "flag{xss_st34ls_c00k13s}",
     "ch10": "flag{d0t_d0t_sl4sh_3sc4p3s_th3_f0ld3r}",
     "ch11": "flag{w34k_s3cr3ts_f0rg3_b4dg3s}",
+    "ch12": "flag{3cb_bl0cks_cut_4nd_p4st3d}",
+    "ch13": "flag{tw0_r3qu3sts_0n3_v0uch3r}",
     "dossier": "flag{bl4ck_b4rs_c0v3r_n0th1ng}",
 }
 
@@ -343,6 +354,189 @@ def ch11():
     if fresh:
         resp.set_cookie("badge", issue_badge(VISITOR_CLAIMS))
     return resp
+
+
+# --- ch12: AES-ECB cut and paste (Cut & Paste) ------------------------------
+# The profile cookie is "user=<name>&uid=<n>&role=guest", AES-128-ECB encrypted
+# and hex encoded. ECB encrypts every 16-byte block on its own, so blocks from
+# different cookies can be rearranged. The key is derived, not random, so all
+# Gunicorn workers share it (this repository is public anyway).
+
+ECB_KEY = hashlib.sha256(b"ch12-cut-and-paste:" + FLAGS["ch12"].encode()).digest()[:16]
+ECB_BLOCK = 16
+MAX_PROFILE_NAME = 64
+MAX_PROFILE_COOKIE = 512  # hex characters
+
+
+def _ecb(data, encrypt):
+    cipher = Cipher(algorithms.AES(ECB_KEY), modes.ECB())
+    op = cipher.encryptor() if encrypt else cipher.decryptor()
+    return op.update(data) + op.finalize()
+
+
+def profile_for(name):
+    raw = name.replace("&", "").replace("=", "").encode()[:MAX_PROFILE_NAME]
+    uid = 1000 + zlib.crc32(raw) % 9000
+    plain = b"user=" + raw + b"&uid=%d&role=guest" % uid
+    pad = ECB_BLOCK - len(plain) % ECB_BLOCK
+    return _ecb(plain + bytes([pad]) * pad, True).hex()
+
+
+def read_profile(cookie):
+    """Returns a dict of the profile fields, or None if the cookie is not valid."""
+    try:
+        if not cookie or len(cookie) > MAX_PROFILE_COOKIE:
+            return None
+        data = bytes.fromhex(cookie)
+        if not data or len(data) % ECB_BLOCK:
+            return None
+        plain = _ecb(data, False)
+        pad = plain[-1]
+        if not 1 <= pad <= ECB_BLOCK or plain[-pad:] != bytes([pad]) * pad:
+            return None
+        fields = {}
+        for pair in plain[:-pad].decode("utf-8", errors="replace").split("&"):
+            key, _, value = pair.partition("=")
+            fields[key] = value
+        return fields
+    except ValueError:
+        return None
+
+
+@app.route("/ch12")
+def ch12():
+    cookie = request.cookies.get("profile", "")
+    profile = read_profile(cookie)
+    rejected = bool(cookie) and profile is None
+    is_admin = bool(profile) and profile.get("role") == "admin"
+    return render_template("ch12.html", profile=profile, rejected=rejected,
+                           flag=FLAGS["ch12"] if is_admin else None)
+
+
+@app.route("/ch12/register", methods=["POST"])
+def ch12_register():
+    name = request.form.get("name", "")
+    if not name.replace("&", "").replace("=", "").strip():
+        return render_template("ch12.html", profile=None, rejected=False, flag=None,
+                               error="Pick a name first."), 400
+    resp = redirect("/ch12")
+    resp.set_cookie("profile", profile_for(name))
+    return resp
+
+
+# --- ch13: race condition (Double Spend) --------------------------------------
+# Each browser gets its own wallet in a small SQLite file in /dev/shm (shared by
+# all Gunicorn workers). Redeeming checks "already used?", then waits on a fake
+# payment gateway, then credits and marks the voucher used: requests that arrive
+# together all pass the check. The slow part is capped per worker so racing
+# players cannot tie up every thread of the web app.
+
+CH13_DB = os.environ.get("CH13_DB") or os.path.join(
+    "/dev/shm" if os.path.isdir("/dev/shm") else tempfile.gettempdir(), "ch13_wallets.db")
+VOUCHER_CODE = "WELCOME500"
+VOUCHER_VALUE = 500
+KEY_PRICE = 1000
+GATEWAY_DELAY_SEC = 0.4
+GATEWAY_SLOTS = threading.BoundedSemaphore(3)
+WALLET_TTL_SEC = 6 * 3600
+MAX_WALLETS = 20000
+
+
+def ch13_db():
+    conn = sqlite3.connect(CH13_DB, timeout=5, isolation_level=None)
+    conn.execute("PRAGMA journal_mode=WAL")
+    return conn
+
+
+def init_ch13():
+    conn = ch13_db()
+    conn.execute("CREATE TABLE IF NOT EXISTS wallets (id TEXT PRIMARY KEY, balance INTEGER NOT NULL,"
+                 " redeemed INTEGER NOT NULL, created REAL NOT NULL)")
+    conn.close()
+
+
+init_ch13()
+
+
+def new_wallet(conn):
+    now = time.time()
+    conn.execute("DELETE FROM wallets WHERE created < ?", (now - WALLET_TTL_SEC,))
+    conn.execute("DELETE FROM wallets WHERE id IN (SELECT id FROM wallets ORDER BY created DESC LIMIT -1 OFFSET ?)",
+                 (MAX_WALLETS - 1,))
+    wallet = secrets.token_hex(8)
+    conn.execute("INSERT INTO wallets VALUES (?, 0, 0, ?)", (wallet, now))
+    return wallet
+
+
+def ch13_page(conn, wallet, message=None, flag=None, status=200):
+    row = conn.execute("SELECT balance, redeemed FROM wallets WHERE id = ?", (wallet,)).fetchone()
+    resp = make_response(render_template("ch13.html", balance=row[0], redeemed=bool(row[1]), message=message,
+                                         flag=flag, price=KEY_PRICE, value=VOUCHER_VALUE), status)
+    resp.set_cookie("wallet", wallet)
+    return resp
+
+
+def current_wallet(conn):
+    wallet = request.cookies.get("wallet", "")
+    if len(wallet) == 16 and conn.execute("SELECT 1 FROM wallets WHERE id = ?", (wallet,)).fetchone():
+        return wallet
+    return new_wallet(conn)
+
+
+@app.route("/ch13")
+def ch13():
+    conn = ch13_db()
+    try:
+        return ch13_page(conn, current_wallet(conn))
+    finally:
+        conn.close()
+
+
+@app.route("/ch13/redeem", methods=["POST"])
+def ch13_redeem():
+    conn = ch13_db()
+    try:
+        wallet = current_wallet(conn)
+        if request.form.get("code", "").strip().upper() != VOUCHER_CODE:
+            return ch13_page(conn, wallet, "That voucher code does not exist.")
+        used = conn.execute("SELECT redeemed FROM wallets WHERE id = ?", (wallet,)).fetchone()[0]
+        if used:
+            return ch13_page(conn, wallet, "This wallet already used its welcome voucher.")
+        # Deliberately vulnerable: nothing stops a second request between the
+        # check above and the update below.
+        if not GATEWAY_SLOTS.acquire(timeout=3):
+            return ch13_page(conn, wallet, "Payment gateway busy, try again.", status=503)
+        try:
+            time.sleep(GATEWAY_DELAY_SEC)
+        finally:
+            GATEWAY_SLOTS.release()
+        conn.execute("UPDATE wallets SET balance = balance + ?, redeemed = 1 WHERE id = ?", (VOUCHER_VALUE, wallet))
+        return ch13_page(conn, wallet, f"Voucher accepted: +{VOUCHER_VALUE}.")
+    finally:
+        conn.close()
+
+
+@app.route("/ch13/buy", methods=["POST"])
+def ch13_buy():
+    conn = ch13_db()
+    try:
+        wallet = current_wallet(conn)
+        bought = conn.execute("UPDATE wallets SET balance = balance - ? WHERE id = ? AND balance >= ?",
+                              (KEY_PRICE, wallet, KEY_PRICE)).rowcount == 1
+        if not bought:
+            return ch13_page(conn, wallet, "Not enough money for the server room key.")
+        return ch13_page(conn, wallet, "Purchase complete.", flag=FLAGS["ch13"])
+    finally:
+        conn.close()
+
+
+@app.route("/ch13/reset", methods=["POST"])
+def ch13_reset():
+    conn = ch13_db()
+    try:
+        return ch13_page(conn, new_wallet(conn), "New wallet opened.")
+    finally:
+        conn.close()
 
 
 if __name__ == "__main__":

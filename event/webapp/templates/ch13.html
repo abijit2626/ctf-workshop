@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html>
+<head><title>Canteen Wallet</title></head>
+<body style="font-family: sans-serif; max-width: 640px; margin: 40px auto;">
+  <h1>Canteen Wallet</h1>
+  <p>Balance: <strong>&#8377;{{ balance }}</strong></p>
+  {% if message %}<p><em>{{ message }}</em></p>{% endif %}
+
+  <h2>Welcome voucher</h2>
+  <p>Every new wallet can redeem <code>WELCOME500</code> once, for &#8377;{{ value }}.
+  {% if redeemed %}(used){% endif %}</p>
+  <form method="POST" action="/ch13/redeem">
+    <input name="code" placeholder="Voucher code">
+    <button type="submit">Redeem</button>
+  </form>
+
+  <h2>Shop</h2>
+  <p>Server room key: &#8377;{{ price }}</p>
+  <form method="POST" action="/ch13/buy"><button type="submit">Buy</button></form>
+  {% if flag %}
+    <p style="color: green;"><strong>Here is your key.</strong> {{ flag }}</p>
+  {% endif %}
+
+  <form method="POST" action="/ch13/reset" style="margin-top: 24px;">
+    <button type="submit">Open a new wallet</button>
+  </form>
+  <p><a href="/">Back home</a></p>
+</body>
+</html>

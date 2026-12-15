@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html>
+<head><title>Staff Profiles</title></head>
+<body style="font-family: sans-serif; max-width: 640px; margin: 40px auto;">
+  <h1>Staff Profiles</h1>
+  <p>New here? Register a display name. Your profile is kept in the
+  <code>profile</code> cookie, encrypted with AES so nobody can change it.</p>
+
+  <form method="POST" action="/ch12/register">
+    <input name="name" placeholder="Display name" maxlength="64">
+    <button type="submit">Register</button>
+  </form>
+  {% if error %}<p style="color: red;">{{ error }}</p>{% endif %}
+
+  {% if rejected %}
+    <p style="color: red;">Profile rejected: that cookie does not decrypt to a valid profile.</p>
+  {% elif profile %}
+    <p>Signed in as <strong>{{ profile.get("user", "?") }}</strong>
+    (uid {{ profile.get("uid", "?") }}), role: <strong>{{ profile.get("role", "?") }}</strong></p>
+  {% endif %}
+
+  {% if flag %}
+    <p style="color: green;"><strong>Admin console unlocked.</strong> {{ flag }}</p>
+  {% else %}
+    <p>Admin console: <strong>admins only</strong>.</p>
+  {% endif %}
+
+  <p><a href="/">Back home</a></p>
+</body>
+</html>

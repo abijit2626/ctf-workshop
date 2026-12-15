@@ -1,0 +1,13 @@
+# Capture: door panel 07 talking to the door controller (TCP port 5151).
+# Recorded Fri 20 Nov 2026 08:59. One line per message:
+#   >> panel to controller     << controller to panel
+# Bytes are hex. Nothing else was on the wire.
+
+>> 54 44 01 01 01 08 70 61 6e 65 6c 2d 30 37 45
+<< 54 44 01 81 01 04 5e 17 a0 c4 b8
+>> 54 44 01 02 02 04 5e 17 a0 c4 38
+<< 54 44 01 82 02 2c 66 72 6f 6e 74 3a 6c 6f 63 6b 65 64 20 6c 6f 62 62 79 3a 6c 6f 63 6b 65 64 20 73 65 72 76 65 72 2d 72 6f 6f 6d 3a 6c 6f 63 6b 65 64 a1
+>> 54 44 01 03 03 09 5e 17 a0 c4 6c 6f 62 62 79 4f
+<< 54 44 01 83 03 12 6c 6f 62 62 79 3a 6f 70 65 6e 20 66 6f 72 20 31 30 73 de
+>> 54 44 01 04 04 04 5e 17 a0 c4 38
+<< 54 44 01 84 04 03 62 79 65 ec

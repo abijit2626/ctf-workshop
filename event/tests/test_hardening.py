@@ -195,6 +195,80 @@ class WebappHardeningTests(unittest.TestCase):
         self.assertEqual(portal.app.config["SESSION_COOKIE_NAME"], "portal_session")
 
 
+class HardChallengeTests(unittest.TestCase):
+    def test_door_controller_protocol(self):
+        srv = recon.ThreadingTCPServer(("127.0.0.1", 0), recon.DoorControlHandler)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+
+        def read(sock):
+            data = b""
+            while len(data) < 6 or len(data) < 7 + data[5]:
+                chunk = sock.recv(512)
+                if not chunk:
+                    break
+                data += chunk
+            return data
+
+        with socket.create_connection(srv.server_address, timeout=5) as s:
+            s.sendall(recon.door_packet(1, 1, b"test"))
+            hello = read(s)
+            self.assertEqual(hello[3], 0x81)
+            token = hello[6:-1]
+            s.sendall(recon.door_packet(3, 9, token + b"server-room"))
+            self.assertIn(b"bad sequence", read(s))
+            s.sendall(recon.door_packet(3, 2, token + b"server-room"))
+            self.assertIn(recon.FLAG_DOOR.encode(), read(s))
+        with socket.create_connection(srv.server_address, timeout=5) as s:
+            s.sendall(b"GET / HTTP/1.1\r\n")
+            self.assertIn(b"bad magic", read(s))
+            self.assertEqual(s.recv(10), b"")
+
+    def test_ecb_cut_and_paste_and_double_spend(self):
+        import tempfile
+        import os
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.dict(os.environ, {"CH13_DB": os.path.join(tmp, "w.db")}):
+                webapp = _load.load("ctf_webapp_hard", "webapp/app.py")
+            client = webapp.app.test_client()
+
+            def register(name):
+                r = client.post("/ch12/register", data={"name": name})
+                return bytes.fromhex(r.headers["Set-Cookie"].split("profile=")[1].split(";")[0])
+
+            guest = register("A" * 12)
+            admin_block = register("B" * 11 + "admin" + "\x0b" * 11)[16:32]
+            self.assertEqual(webapp.read_profile(guest.hex())["role"], "guest")
+            self.assertEqual(webapp.read_profile((guest[:32] + admin_block).hex())["role"], "admin")
+            self.assertEqual(webapp.read_profile(webapp.profile_for("a&role=admin"))["role"], "guest")
+            for bad in ("", "zz", "00" * 16, "00" * 300):
+                self.assertIsNone(webapp.read_profile(bad))
+
+            with mock.patch.object(webapp, "GATEWAY_DELAY_SEC", 0.2):
+                client.get("/ch13")
+                wallet = client.get_cookie("wallet").value
+                client.post("/ch13/redeem", data={"code": "WELCOME500"})
+                self.assertIn(b"already used", client.post("/ch13/redeem", data={"code": "WELCOME500"}).data)
+                self.assertNotIn(webapp.FLAGS["ch13"].encode(), client.post("/ch13/buy").data)
+
+                client.post("/ch13/reset")
+                wallet = client.get_cookie("wallet").value
+
+                def redeem():
+                    c = webapp.app.test_client()
+                    c.set_cookie("wallet", wallet)
+                    c.post("/ch13/redeem", data={"code": "WELCOME500"})
+
+                racers = [threading.Thread(target=redeem) for _ in range(3)]
+                for t in racers:
+                    t.start()
+                for t in racers:
+                    t.join()
+                self.assertIn(webapp.FLAGS["ch13"].encode(), client.post("/ch13/buy").data)
+
+
 class CorpFileshareHardeningTests(unittest.TestCase):
     def test_fileshare_split_ip_limits_and_slow_drip_deadline(self):
         self.assertGreaterEqual(fileshare.MAX_ACTIVE_PER_NAT_IP, 45)

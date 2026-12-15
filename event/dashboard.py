@@ -35,7 +35,7 @@ HTTP_TARGETS = (
     ("ctfd", "http://127.0.0.1:8000/"),
     ("shell-launcher", "http://127.0.0.1:7681/healthz"),
 )
-RECON_PORTS = (2100, 2121, 4444, 7331, 8080, 9200)
+RECON_PORTS = (2100, 2121, 4444, 5151, 7331, 8080, 9200)
 
 _job_lock = threading.Lock()
 _job = {
@@ -114,6 +114,8 @@ def _probe_tcp(port):
             s.settimeout(1.5)
             if port == 8080:
                 s.sendall(b"GET / HTTP/1.1\r\nHost: probe\r\n\r\n")
+            elif port == 5151:
+                s.sendall(b"probe!")  # the door controller answers a bad header with an error frame
             data = s.recv(1)
             ok = len(data) > 0
             detail = "responding" if ok else "EOF (empty)"

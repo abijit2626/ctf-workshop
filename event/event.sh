@@ -110,7 +110,7 @@ print_cheatsheet() {
     echo " Web portal + stego downloads:  http://${ip}:5000"
     echo " Browser terminal (CLI):        http://${ip}:7681/shell/"
     echo " Network Recon target:          10.10.10.10 (browser CLI) / ${ip} (LAN)"
-    echo "   ports: 2121, 9200, 7331, 2100, 4444, 8080"
+    echo "   ports: 2121, 9200, 7331, 2100, 4444, 8080, 5151"
     echo " Operations targets:            10.10.10.13..16 (CLI) / ${ip}"
     echo "   corp file share (nc):        10.10.10.13:10021 / ${ip}:10021 (Set 1)"
     echo "   corp intranet (web):         http://${ip}:10080  (CLI: 10.10.10.14:10080)"
@@ -308,7 +308,7 @@ up() {
     CTFD_PUBLIC_URL="$ctfd_pub" PORTAL_PUBLIC_URL="$portal_pub" SHELL_PUBLIC_URL="$shell_pub" \
     INTRANET_PUBLIC_URL="$(env_val INTRANET_PUBLIC_URL)" NIGHTINGALE_PUBLIC_URL="$(env_val NIGHTINGALE_PUBLIC_URL)" \
         python3 ctfd-import/import_ctfd.py "$ip" "http://localhost:8000"
-    echo "==> Running self-test (28 challenges + Operations + CTFd)..."
+    echo "==> Running self-test (33 challenges + Operations + CTFd)..."
     if ! python3 selftest.py; then
         echo ""
         echo "Self-test FAILED - do not run the event yet. See failures above."
@@ -368,7 +368,7 @@ quick_tunnel() {
     CTFD_PUBLIC_URL="$ctf_url" PORTAL_PUBLIC_URL="$portal_url" \
     INTRANET_PUBLIC_URL="$intranet_url" NIGHTINGALE_PUBLIC_URL="$nightingale_url" \
         python3 ctfd-import/import_ctfd.py "$ip" "http://localhost:8000"
-    echo "==> Running self-test (28 challenges + Operations + CTFd)..."
+    echo "==> Running self-test (33 challenges + Operations + CTFd)..."
     if ! python3 selftest.py; then
         echo ""
         echo "Self-test FAILED - do not run the event yet. See failures above."
