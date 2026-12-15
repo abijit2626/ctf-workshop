@@ -1,7 +1,7 @@
 # TinkerHub CTF - Full One-Day Event
 
-24 challenges across 5 categories: Network Recon, Web Exploitation,
-Steganography, Cryptography, and Forensics. Fully offline at runtime, Dockerized, self-testing.
+33 challenges across 6 categories: Network Recon, Web Exploitation,
+Steganography, Cryptography, Forensics, and Blue Team. Fully offline at runtime, Dockerized, self-testing.
 
 | Round | # | Notes |
 |---|---|---|
@@ -9,6 +9,8 @@ Steganography, Cryptography, and Forensics. Fully offline at runtime, Dockerized
 | Web Exploitation | 9 | |
 | Steganography | 5 | 1 marked stretch |
 | Prerequisites | 6 | Beginner skill-builders: 2 Cryptography, 1 Web, 3 Forensics. No story. |
+| Extras | 4 | 2 Blue Team (phishing email, Windows log), 2 Web (path traversal, weak JWT). Files from `extras/generate_all.py`. |
+| Hard | 5 | 250-300 points: encoded PowerShell, DNS exfiltration, AES-ECB cut and paste, race condition, binary protocol (recon port 5151). |
 
 Plus a story campaign, **Operations** (`/operations`): longer missions that
 chain these skills inside a fictional company. Both sets (four operations) are
@@ -34,7 +36,7 @@ cd event
 ./event.sh up
 ```
 
-This generates `event/.env` secrets (if missing), creates `event/.data/mysql` (or `CTFD_DB_DIR`) for MariaDB persistence, starts CTFd + MariaDB + Redis + `webapp` + `recon` + `board` (`:8001` Operations UI) + `corp/*` (`10021, 10080, 10022, 10090`) + `shell-launcher`/`shell-spawner`, applies Linux bridge isolation rules (prompts for `sudo` once), runs automated checks across **all 24 prerequisite flags + Operations Set 1 & 2**, prompts you for the CTFd admin password (and optional test `player` password), imports all 24 challenges + files with `<SERVER_IP>` filled in, and prints the exact IP/ports to give participants.
+This generates `event/.env` secrets (if missing), creates `event/.data/mysql` (or `CTFD_DB_DIR`) for MariaDB persistence, starts CTFd + MariaDB + Redis + `webapp` + `recon` + `board` (`:8001` Operations UI) + `corp/*` (`10021, 10080, 10022, 10090`) + `shell-launcher`/`shell-spawner`, applies Linux bridge isolation rules (prompts for `sudo` once), prompts you for the CTFd admin password (and optional test `player` password), imports all 33 challenges + files with `<SERVER_IP>` filled in, runs automated checks across **all 33 challenge flags + Operations Set 1 & 2 + CTFd**, and prints the exact IP/ports to give participants.
 
 Other commands:
 ```bash
@@ -66,9 +68,13 @@ skills (port scanning, banner grabbing, protocol interaction).
 
 CTFd (`ctfd/ctfd:3.8.9`) runs inside `docker-compose.yml` backed by MariaDB (`db`) and Redis (`cache`) with 8 Gunicorn workers so 45+ concurrent registrations and submissions stay fast. MariaDB stores its data on the host at `event/.data/mysql` by default (override with `CTFD_DB_DIR=/path/to/dir ./event.sh up`), ignored by git, preserved across `down`/`reset`, and removed only on `wipe`.
 
-The Operations campaign (`ctfd-import/operations.yml`) is served on `http://<ip>:8001/operations` via the `board` service (Set 1 *Infiltration* + Set 2 *Nightingale* against `corp-fileshare`, `corp-intranet`, `corp-ops`, and `corp-portal`).
+The Operations campaign (`ctfd-import/operations.yml`, Set 1 *Infiltration* + Set 2 *Nightingale* against `corp-fileshare`, `corp-intranet`, `corp-ops`, and `corp-portal`) is imported into CTFd too, so the scoreboard and admin panel show every player's campaign progress:
 
-`ctfd-import/challenges.yml` is the single source of truth for all 24 prerequisite challenges. `ctfd-import/import_ctfd.py` runs automatically during `./event.sh up` (or standalone via `python3 ctfd-import/import_ctfd.py <LAN_IP> http://localhost:8000`, requires `PyYAML`):
+- One category per Operation (`Op 1: Opening Move` … `Op 4: Final Entry`), one challenge per stage (100 points). Stages unlock strictly in order (CTFd prerequisites); a locked stage shows as `???`.
+- A stage's story fragment is printed at the top of the stage it unlocks. Each set ends with a final (submit the assembled phrase, any capitals, 150 points) that unlocks a debrief with the ending (10 points). Set 2 opens after the Set 1 final.
+- The same campaign is still served on `http://<ip>:8001/operations` by the `board` service, which keeps progress only in the player's browser.
+
+`ctfd-import/challenges.yml` is the single source of truth for all 33 challenges. `ctfd-import/import_ctfd.py` runs automatically during `./event.sh up` (or standalone via `python3 ctfd-import/import_ctfd.py <LAN_IP> http://localhost:8000`, requires `PyYAML`):
 
 1. On first run, it prompts (hidden input) for your chosen CTFd `admin` password and initializes CTFd at `/setup`.
 2. On subsequent runs, it prompts for that password to log in and re-syncs existing challenges from `challenges.yml` (description with the current `<SERVER_IP>`, points, category, flag, hint text/cost) without touching users or solves. Stale static flags are deleted so a rotated flag stops being accepted; extra hints are left in place (deleting a hint would refund players' unlocks) and a warning is printed.
@@ -86,20 +92,34 @@ Logged-in CTFd participants can open `http://<ip>:7681/shell/` for a browser ter
 - **Inline `/shell/login`:** Logging in from `:7681/shell/` authenticates against CTFd server-side and redirects straight back to `/shell/` (instead of CTFd's `/challenges`). Rate-limited to 10 attempts/60s per `(IP, username)` + 120/60s per IP, and blocked with `403` from `10.10.10.0/24`.
 - Containers start on demand and are removed immediately on `exit`, closing the browser tab, or **Stop Terminal**; they are also reaped on CTFd sign-out, 15 minutes of inactivity, or 90 minutes max lifetime.
 
+## Hosting from your own Windows PC
+
+`event.sh` needs a Linux Docker host (it installs the browser-terminal isolation rules with `iptables`). On Windows use WSL2 with Docker Engine installed **inside** Ubuntu, not Docker Desktop (Docker Desktop's engine runs in its own VM, where those rules cannot be applied, so browser terminals cannot reach the targets):
+
+1. Quit Docker Desktop (or turn off its WSL integration). In PowerShell as admin: `wsl --install -d Ubuntu`, then open Ubuntu.
+2. Install Docker Engine in Ubuntu ([docs.docker.com/engine/install/ubuntu](https://docs.docker.com/engine/install/ubuntu/)), then `sudo usermod -aG docker $USER`, close and reopen Ubuntu, and run `sudo service docker start`.
+3. `sudo apt install -y python3-yaml git`, clone the repo inside Ubuntu (not under `/mnt/c`), `cd ctf-workshop/event`, `./event.sh prepare`.
+4. Players at home: `./event.sh quick-tunnel` and send them the CTFd link it prints. Everything they need is behind HTTPS links (CTFd, browser terminal, web portal, intranet, Nightingale portal); `nc`, `ssh` and `nmap` run in the browser terminal. Keep the PC awake and on power.
+
+Not tested on WSL2 by the maintainers yet: do a dry run with a friend first. If `./event.sh` stops at `bridge-nf-call-iptables`, run `sudo modprobe br_netfilter` and try again.
+
 ## Optional permanent Cloudflare Named Tunnel (8+ hours, fixed URLs)
 
 If you want permanent HTTPS links that stay identical all day (no local `cloudflared` install needed — runs via `docker-compose.tunnel.yml`):
 
 1. In Cloudflare Zero Trust -> **Networks** -> **Tunnels** -> **Create a tunnel** -> **Cloudflared**, copy the tunnel token (`eyJ...`).
-2. Add **3 Public Hostnames** in this exact order (specific `/shell/*` path rule first):
+2. Add **5 Public Hostnames** in this exact order (specific `/shell/*` path rule first):
    - `ctf.yourdomain.com` path `/shell/*` -> `http://shell-launcher:7681`
    - `ctf.yourdomain.com` (no path) -> `http://ctfd:8000`
    - `portal.yourdomain.com` (no path) -> `http://webapp:5000` *(disable Cloudflare WAF / Bot Fight Mode on `portal.yourdomain.com` so `ch8` SQLi & `ch9` XSS payloads aren't blocked)*.
+   - `intranet.yourdomain.com` -> `http://corp-intranet:10080` and `nightingale.yourdomain.com` -> `http://corp-portal:10090` (Operations websites; same WAF note, the helpdesk is an SQL injection target).
 3. Add these lines to `event/.env`:
    ```env
    CLOUDFLARE_TUNNEL_TOKEN=eyJ...
    CTFD_PUBLIC_URL=https://ctf.yourdomain.com
    PORTAL_PUBLIC_URL=https://portal.yourdomain.com
+   INTRANET_PUBLIC_URL=https://intranet.yourdomain.com
+   NIGHTINGALE_PUBLIC_URL=https://nightingale.yourdomain.com
    ```
 4. Rebuild `shell-launcher` once (`docker compose build shell-launcher`), then run `./event.sh up` as usual. `event.sh` auto-detects `CLOUDFLARE_TUNNEL_TOKEN`, starts `cloudflared` (`restart: unless-stopped`), enables `REVERSE_PROXY=true` / `TRUST_PROXY_HEADERS=1` (with `TRUSTED_PROXY_HOSTS=cloudflared`) so each student keeps their own rate-limit bucket, and rewrites challenge links in CTFd to your HTTPS URLs. Because `recon` runs inside `ctf-lab-net`, students scan `10.10.10.10` from the browser terminal without exposing raw TCP ports publicly.
 
@@ -146,7 +166,7 @@ On campus WiFi or behind a single lab NAT router, **45–50 participants (and `l
 ## Pre-event testing checklist
 
 - [ ] While online, run `./event.sh prepare` to cache all container images (including `ctf-student-shell`).
-- [ ] `./event.sh up` passes `selftest.py`, prompts for your CTFd password, and imports all 24 challenges.
+- [ ] `./event.sh up` passes `selftest.py`, prompts for your CTFd password, and imports all 33 challenges.
 - [ ] From a **second device** on the same network (not the host laptop),
       confirm you can: `nmap` the host IP, `nc` into port 7331, load
       `http://<ip>:5000`, register/submit a test flag on `http://<ip>:8000`,
@@ -163,7 +183,7 @@ On campus WiFi or behind a single lab NAT router, **45–50 participants (and `l
 ```
 event/
 ├── event.sh                    # prepare / up / reset / wipe / test
-├── selftest.py                 # automated check of all 24 flags, Operations & CTFd
+├── selftest.py                 # automated check of all 33 flags, Operations & CTFd
 ├── docker-compose.yml          # recon + webapp + ctfd + db + cache + board + corp/* + shell
 ├── board/                      # Operations Set 1 & 2 board (:8001)
 ├── corp/                       # Operations targets (fileshare, intranet, ops SSH, portal)
@@ -171,6 +191,7 @@ event/
 ├── webapp/                     # Round 2 Flask+Gunicorn app + stego + prerequisite files
 ├── stego/                      # Round 3 file generator + decode tools
 ├── spy/                        # Prerequisite file generator
+├── extras/                     # Extras + Hard challenge file generator
 ├── shell/                      # Browser CLI workspace, unprivileged launcher, internal spawner
 ├── ctfd-import/
 │   ├── challenges.yml          # participant-facing text: descriptions + hints

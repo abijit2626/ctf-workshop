@@ -1,6 +1,6 @@
 # TinkerHub CTF - Challenge definitions for CTFd
 #
-# 24 challenges across 5 categories. This is the source of truth imported into
+# 33 challenges across 6 categories. This is the source of truth imported into
 # CTFd automatically by `../event.sh up` via `import_ctfd.py` (which substitutes
 # `<SERVER_IP>`, uploads attached files, and creates flags and tiered hints).
 # Can also be entered manually in CTFd's admin UI if preferred.
@@ -684,3 +684,350 @@ challenges:
           Office door number: the sign on his door (not his badge number).
           Join them like `carnamenumber`, all lowercase, then read
           `briefcase_contents.txt`.
+
+  # ============================== BLUE TEAM ==============================
+
+  - title: "Phish Tank"
+    category: "Blue Team"
+    value: 75
+    flag: "flag{tinkercorp-salary-check.example}"
+    description: |
+      Anita from Accounts forwarded this email to the security team before
+      clicking anything. Good instinct. It asks her to "verify" her salary
+      account by signing in on an attached form.
+
+      Work out where her password would really have gone. Submit the name
+      of the website the form sends passwords to: the part between
+      `https://` and the next `/`, wrapped as `flag{...}`.
+
+      File: `payroll_update.eml`
+
+      Browser terminal: [Open your CLI workspace](http://<SERVER_IP>:7681/shell/) (files pre-loaded in `/challenges/`)
+    hints:
+      - cost: 5
+        content: >
+          An `.eml` file is a whole email saved as plain text, so `cat` or
+          `less` shows everything. The top part is the headers: who sent
+          it, where it really came from, and whether it passed the
+          sender checks. Compare `From:`, `Reply-To:` and `Return-Path:`,
+          and read `Authentication-Results:`. Look very closely at the
+          spelling of the `From:` domain.
+      - cost: 8
+        content: >
+          The headers tell you the email is fake, but not where the
+          passwords go. That is inside the attachment
+          `Payroll_Verification.html`. In the file it is a block of
+          Base64 text below `Content-Transfer-Encoding: base64`. Copy
+          that block and decode it (`base64 -d`, or CyberChef "From
+          Base64").
+      - cost: 12
+        content: >
+          Run `sed -n '/^Content-Disposition: attachment/,/^--/p'
+          payroll_update.eml | grep -E '^[A-Za-z0-9+/=]+$' | base64 -d`
+          and look for `<form ... action="...">`. The action is where the
+          typed password is sent. The logo and privacy links point at the
+          real TinkerCorp site to look trustworthy; they are not the
+          answer.
+
+  - title: "Night Watch"
+    category: "Blue Team"
+    value: 100
+    flag: "flag{helpdesk_adm1n}"
+    description: |
+      TinkerCorp's file server `TC-FS01` was broken into on the night of
+      21 November. You have that day's Windows Security log, exported
+      from the SIEM as one JSON event per line.
+
+      Intruders who get in usually make themselves a way back. Find the
+      user account the intruder created and submit its name as
+      `flag{account_name}`.
+
+      File: `winlogon_events.jsonl`
+
+      Browser terminal: [Open your CLI workspace](http://<SERVER_IP>:7681/shell/) (files pre-loaded in `/challenges/`)
+    hints:
+      - cost: 5
+        content: >
+          Windows gives every kind of event a number (Event ID). The ones
+          in this log: `4625` failed logon, `4624` successful logon,
+          `4634` logoff, `4672` admin rights given to a logon, `4720`
+          user account created, `4732` user added to a group.
+          `LogonType` 10 means Remote Desktop, 3 means a network share.
+      - cost: 8
+        content: >
+          Start with the failed logons and count them per address:
+          `grep '"EventID": 4625' winlogon_events.jsonl | grep -o
+          '"IpAddress": "[^"]*"' | sort | uniq -c | sort -rn`. Then see
+          everything that address did with `grep <address>
+          winlogon_events.jsonl`. Which account finally got in?
+      - cost: 12
+        content: >
+          There are two `4720` events (`grep '"EventID": 4720'
+          winlogon_events.jsonl`). `SubjectUserName` is who created the
+          account and `TargetUserName` is the new account. One was made
+          by IT in office hours. The other was made by the account the
+          intruder broke into, minutes after the break-in.
+
+  # ============================== MORE WEB ==============================
+
+  - title: "File Clerk"
+    category: "Web Exploitation"
+    value: 100
+    flag: "flag{d0t_d0t_sl4sh_3sc4p3s_th3_f0ld3r}"
+    description: |
+      File Clerk hands out TinkerCorp's public documents. Its developer
+      moved the secret admin notes into a private folder, so the clerk
+      "cannot" serve them any more. Read them anyway.
+
+      `http://<SERVER_IP>:5000/ch10`
+    hints:
+      - cost: 5
+        content: >
+          Open a file and look at the address bar: the file name is in
+          the URL (`?file=welcome.txt`). Read every public file; one of
+          them says exactly where the admin notes went. Also try a name
+          that does not exist and read the error message.
+      - cost: 8
+        content: >
+          In file paths, `..` means "the folder above this one". If the
+          clerk just sticks your file name onto the end of its folder
+          path without checking it, `../` lets you climb out of the
+          public folder. This is called path traversal.
+      - cost: 12
+        content: >
+          The clerk serves `/srv/clerk/public/` and the notes are in
+          `/srv/clerk/private/admin_notes.txt`. Try
+          `/ch10/download?file=../private/admin_notes.txt`.
+
+  - title: "Forged Badge"
+    category: "Web Exploitation"
+    value: 125
+    flag: "flag{w34k_s3cr3ts_f0rg3_b4dg3s}"
+    description: |
+      TinkerCorp's visitor badges are digital now: a signed token (a JWT)
+      in your `badge` cookie. The server room door opens for badges with
+      the role `admin`. Editing the role breaks the signature, so you
+      will need the signing secret. Rumour says the developer picked it
+      from the same leaked list Otto from IT uses.
+
+      `http://<SERVER_IP>:5000/ch11`
+
+      File: `wordlist.txt`
+      File: `jwt_starter.py`
+
+      Browser terminal: [Open your CLI workspace](http://<SERVER_IP>:7681/shell/) (files pre-loaded in `/challenges/`)
+    hints:
+      - cost: 8
+        content: >
+          A JWT is three Base64 parts joined by dots: header, payload,
+          signature. Copy your `badge` cookie (browser DevTools, Storage
+          or Application tab, Cookies) and decode the first two parts.
+          The payload holds your role. The signature is an HMAC of the
+          first two parts, made with a secret only the server should
+          know.
+      - cost: 12
+        content: >
+          If the secret is a word from `wordlist.txt`, you can find it by
+          signing your badge with every word until one gives the same
+          signature. `jwt_starter.py` does that for you: copy it and
+          `wordlist.txt` to one folder (`cp /challenges/jwt_starter.py
+          /challenges/wordlist.txt ~`), fill in the one blank, set
+          `NEW_ROLE`, and run `python3 jwt_starter.py <your badge>`.
+      - cost: 18
+        content: >
+          The blank is `word` (the secret to try). Set
+          `NEW_ROLE = "admin"`. Put the printed new badge in your
+          `badge` cookie (double-click its value in DevTools and paste),
+          then reload `/ch11`. From the browser terminal:
+          `curl -s -b "badge=<new badge>" http://10.10.10.11:5000/ch11`.
+
+  # ============================== HARD ==============================
+
+  - title: "Encoded Command"
+    category: "Blue Team"
+    value: 250
+    flag: "flag{3nc0d3d_tw1c3_st1ll_c4ught}"
+    description: |
+      **Hard.** An employee opened an "invoice" from an email and their
+      PC started acting strange. You have the workstation's Sysmon
+      process log for that day: every program that started, who started
+      it, and its full command line, one JSON event per line.
+
+      Find the malicious command and peel it open. Somewhere inside is
+      the attacker's implant ID, which is the flag.
+
+      File: `sysmon_process.jsonl`
+
+      Browser terminal: [Open your CLI workspace](http://<SERVER_IP>:7681/shell/) (files pre-loaded in `/challenges/`)
+    hints:
+      - cost: 15
+        content: >
+          Each event has `Image` (the program), `CommandLine`, and
+          `ParentImage` (who started it). Word, Excel or Outlook should
+          never start PowerShell. Try `grep -i winword
+          sysmon_process.jsonl` and look for a child process. Careful: the
+          management agent (`CcmExec.exe`) also runs encoded PowerShell,
+          harmlessly.
+      - cost: 25
+        content: >
+          `-enc` means `-EncodedCommand`: Base64 of the script written as
+          UTF-16LE (two bytes per letter). Decode with `base64 -d | iconv
+          -f UTF-16LE -t UTF-8` (or CyberChef "From Base64" then "Decode
+          text: UTF-16LE"). What comes out is a second layer.
+      - cost: 40
+        content: >
+          Layer 2 holds `$s='H4sI...'`: `H4sI` is how gzip data starts in
+          Base64. Copy the text between the quotes and run `echo '<text>'
+          | base64 -d | gunzip` (CyberChef: "From Base64" then "Gunzip").
+          Read `$implant`.
+
+  - title: "Slow Leak"
+    category: "Blue Team"
+    value: 250
+    flag: "flag{dns_1s_4_l34ky_p1p3}"
+    description: |
+      **Hard.** TinkerCorp's firewall blocks uploads, yet the payroll
+      summary showed up on a leak site. The only traffic that leaves the
+      network freely is DNS. You have one day of the office resolver's
+      query log: time, client, record type, name asked for, result.
+
+      Find the PC that leaked the file, rebuild the file, and read the
+      flag inside it.
+
+      File: `dns_queries.log`
+
+      Browser terminal: [Open your CLI workspace](http://<SERVER_IP>:7681/shell/) (files pre-loaded in `/challenges/`)
+    hints:
+      - cost: 15
+        content: >
+          A DNS name can carry data: `<data>.attacker-domain` asks the
+          attacker's server for that name, and the question itself is the
+          message. Look for one client sending lots of long, odd-looking
+          names to one domain. Count names per domain with `awk '{print
+          $4}' dns_queries.log | rev | cut -d. -f1-2 | rev | sort | uniq -c
+          | sort -rn`. Not every long random name is a leak: antivirus
+          lookups look random too.
+      - cost: 25
+        content: >
+          The leak names look like `012-<chunk>.t.cdn-metrics.example`:
+          a sequence number, then a chunk of the file. Chunks arrive out
+          of order and some were sent twice. Sort by the number, drop the
+          repeats, and join the chunks. The chunks use base32 (letters
+          a-z and digits 2-7).
+      - cost: 40
+        content: >
+          `grep cdn-metrics dns_queries.log | grep TXT | awk '{print $4}'
+          | sort -u | cut -d. -f1 | cut -d- -f2 | tr -d '\n' | tr a-z A-Z
+          | base32 -d`. `sort -u` sorts by the zero-padded number and
+          removes duplicates; base32 wants capital letters.
+
+  - title: "Cut & Paste"
+    category: "Cryptography"
+    value: 300
+    flag: "flag{3cb_bl0cks_cut_4nd_p4st3d}"
+    description: |
+      **Hard.** TinkerCorp's staff profile page keeps your profile in an
+      encrypted cookie. The developer says AES makes it tamper-proof, so
+      the admin console only checks the role inside it. You cannot see
+      the key, and you do not need it.
+
+      `http://<SERVER_IP>:5000/ch12`
+
+      File: `ecb_helper.py`
+
+      Browser terminal: [Open your CLI workspace](http://<SERVER_IP>:7681/shell/) (files pre-loaded in `/challenges/`)
+    hints:
+      - cost: 20
+        content: >
+          Register a few names and compare the `profile` cookies (hex) in
+          16-byte blocks (32 hex characters). Register a name of 43 A's
+          (`python3 -c 'print("A" * 43)'`): two identical blocks appear. That is
+          ECB mode: every 16-byte block is encrypted on its own, the same
+          way every time, so blocks can be cut out and pasted together.
+      - cost: 30
+        content: >
+          The cookie decrypts to `user=<name>&uid=<4 digits>&role=guest`
+          plus padding (PKCS#7: if 11 bytes are missing, eleven bytes of
+          value 11 are added). `&` and `=` are removed from names. Plan:
+          one cookie whose blocks end exactly after `role=`, plus one block
+          that is `admin` followed by valid padding.
+      - cost: 50
+        content: >
+          `user=` is 5 bytes and `&uid=NNNN&role=` is 15, so a 12-letter
+          name puts `role=` at the end of block 2. A name of 11 letters +
+          `admin` + `"\x0b" * 11` puts `admin` + padding exactly in block 2.
+          In `python3 -i ecb_helper.py`: `a = register("A" * 12)`, `b =
+          register("B" * 11 + "admin" + "\x0b" * 11)`, then `check(a[:32]
+          + b[16:32])`.
+
+  - title: "Double Spend"
+    category: "Web Exploitation"
+    value: 250
+    flag: "flag{tw0_r3qu3sts_0n3_v0uch3r}"
+    description: |
+      **Hard.** The canteen wallet gives every new wallet one ₹500
+      welcome voucher. The server room key costs ₹1000. The developer
+      promises the voucher can only be used once per wallet. Prove them
+      wrong.
+
+      `http://<SERVER_IP>:5000/ch13`
+
+      Browser terminal: [Open your CLI workspace](http://<SERVER_IP>:7681/shell/)
+    hints:
+      - cost: 15
+        content: >
+          Redeeming is slow: the server checks "already used?", talks to
+          a payment gateway for a moment, and only then marks the voucher
+          used. What if a second request arrives during that moment? This
+          bug is called a race condition.
+      - cost: 25
+        content: >
+          You need several requests to arrive at the same time, with the
+          same `wallet` cookie. Clicking fast is not enough. From the
+          browser terminal, `curl` jobs ending with `&` run in the
+          background, all at once, and `wait` waits for them.
+      - cost: 40
+        content: >
+          `W=$(curl -s -o /dev/null -c - http://10.10.10.11:5000/ch13 | awk
+          '$6 == "wallet" {print $7}')`, then `for i in 1 2 3 4; do curl -s -b wallet=$W
+          -d code=WELCOME500 http://10.10.10.11:5000/ch13/redeem >
+          /dev/null & done; wait`, then `curl -s -b wallet=$W -X POST
+          http://10.10.10.11:5000/ch13/buy | grep flag`. If the gateway is
+          busy, open a new wallet and try again.
+
+  - title: "Lockpick"
+    category: "Network Recon"
+    value: 250
+    flag: "flag{h4nd_r0ll3d_pr0t0c0l_p1ck3d}"
+    description: |
+      **Hard.** The doors at TinkerCorp are run by a controller on
+      `10.10.10.10`, port `5151`, that speaks its own binary protocol.
+      Someone recorded one door panel's conversation with it. The panel
+      only ever opened the lobby. Open the server room.
+
+      File: `door_capture.txt`
+
+      Browser terminal: [Open your CLI workspace](http://<SERVER_IP>:7681/shell/) (files pre-loaded in `/challenges/`)
+    hints:
+      - cost: 15
+        content: >
+          Line the messages up byte by byte. Every message starts with
+          `54 44` ("TD" in ASCII), then the same version byte. Find which
+          byte is the command, which counts up message by message, which
+          one is a length (count the bytes after it), and what the readable
+          parts say (`python3 -c "print(bytes.fromhex('6c 6f 62 62 79'))"`,
+          or CyberChef "From Hex").
+      - cost: 25
+        content: >
+          The last byte is a checksum: XOR every byte before it together.
+          The controller's first reply holds a 4-byte session token, and
+          later panel messages start their payload with it. The token is
+          new on every connection, so you must read it from your own
+          reply, not copy it from the capture.
+      - cost: 40
+        content: >
+          Use Python's `socket`: frame = `b"TD" + bytes([1, cmd, seq,
+          len(p)]) + p`, then append the XOR of all frame bytes. Send
+          command 1 (seq 1, any name), read the reply and take its payload
+          (bytes 6 to second-last) as the token, then send command 3 (seq
+          2) with token + `b"server-room"` and print the reply.

@@ -1,0 +1,73 @@
+Return-Path: <bounce-7731@mailblast-relay.example>
+Received: from mailblast-relay.example (unknown [198.51.100.23])
+        by mx1.tinkercorp.example with ESMTP id 4F2A91C0E2
+        for <anita.joseph@tinkercorp.example>; Tue, 17 Nov 2026 07:42:13 +0000
+Received: from [10.0.0.5] (unknown [203.0.113.140])
+        by mailblast-relay.example with ESMTPSA id 77b1f0;
+        Tue, 17 Nov 2026 07:42:11 +0000
+Authentication-Results: mx1.tinkercorp.example;
+        spf=fail (mx1.tinkercorp.example: domain of bounce-7731@mailblast-relay.example
+        does not designate 198.51.100.23 as permitted sender)
+        smtp.mailfrom=mailblast-relay.example;
+        dkim=none (message not signed);
+        dmarc=fail (p=NONE) header.from=tlnkercorp.example
+From: "TinkerCorp Payroll" <payroll@tlnkercorp.example>
+Reply-To: <payroll.helpdesk.2291@quickmail.example>
+To: "Anita Joseph" <anita.joseph@tinkercorp.example>
+Subject: ACTION REQUIRED: Verify your salary account before 5 PM today
+Date: Tue, 17 Nov 2026 07:42:09 +0000
+Message-ID: <20261117074209.1117@mailblast-relay.example>
+X-Mailer: MassMailer Pro 4.2
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="----=_Part_1117_480213.1790000533"
+
+This is a multi-part message in MIME format.
+
+------=_Part_1117_480213.1790000533
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+
+Dear Employee,
+
+Our payroll system is moving to a new provider this month. To make sure
+your November salary is paid on time, every employee must verify their
+salary account TODAY.
+
+Please open the attached form (Payroll_Verification.html) and sign in with
+your TinkerCorp email and password. Accounts that are not verified by
+5 PM today will be paused until the next pay cycle.
+
+This is an automated message. Do not call the IT helpdesk about it; they
+are not part of the payroll migration.
+
+Regards,
+TinkerCorp Payroll Team
+
+------=_Part_1117_480213.1790000533
+Content-Type: text/html; charset="utf-8"; name="Payroll_Verification.html"
+Content-Disposition: attachment; filename="Payroll_Verification.html"
+Content-Transfer-Encoding: base64
+
+PCFET0NUWVBFIGh0bWw+CjxodG1sPgo8aGVhZD4KICA8bWV0YSBjaGFyc2V0PSJ1dGYtOCI+CiAg
+PHRpdGxlPlRpbmtlckNvcnAgUGF5cm9sbCAtIFZlcmlmeSBZb3VyIEFjY291bnQ8L3RpdGxlPgog
+IDwhLS0ga2l0OiBwYXlyb2xsLXYyLjEgLS0+CjwvaGVhZD4KPGJvZHkgc3R5bGU9ImZvbnQtZmFt
+aWx5OiBBcmlhbCwgc2Fucy1zZXJpZjsgYmFja2dyb3VuZDogI2YyZjRmNzsiPgogIDxkaXYgc3R5
+bGU9Im1heC13aWR0aDogMzgwcHg7IG1hcmdpbjogNjBweCBhdXRvOyBiYWNrZ3JvdW5kOiAjZmZm
+OyBwYWRkaW5nOiAyOHB4OyBib3JkZXItcmFkaXVzOiA2cHg7Ij4KICAgIDxpbWcgc3JjPSJodHRw
+czovL3d3dy50aW5rZXJjb3JwLmV4YW1wbGUvc3RhdGljL2ltZy9sb2dvLnBuZyIgYWx0PSJUaW5r
+ZXJDb3JwIiB3aWR0aD0iMTYwIj4KICAgIDxoMj5QYXlyb2xsIGFjY291bnQgdmVyaWZpY2F0aW9u
+PC9oMj4KICAgIDxwPlNpZ24gaW4gd2l0aCB5b3VyIFRpbmtlckNvcnAgZW1haWwgYW5kIHBhc3N3
+b3JkIHRvIGtlZXAgcmVjZWl2aW5nCiAgICB5b3VyIHNhbGFyeS4gVW52ZXJpZmllZCBhY2NvdW50
+cyBhcmUgcGF1c2VkIGF0IDUgUE0gdG9kYXkuPC9wPgogICAgPGZvcm0gbWV0aG9kPSJQT1NUIiBh
+Y3Rpb249Imh0dHBzOi8vdGlua2VyY29ycC1zYWxhcnktY2hlY2suZXhhbXBsZS9jb2xsZWN0LnBo
+cCI+CiAgICAgIDxpbnB1dCB0eXBlPSJoaWRkZW4iIG5hbWU9InNyYyIgdmFsdWU9Im1haWwtMTEx
+NyI+CiAgICAgIDxwPjxpbnB1dCB0eXBlPSJlbWFpbCIgbmFtZT0iZW1haWwiIHBsYWNlaG9sZGVy
+PSJ5b3VAdGlua2VyY29ycC5leGFtcGxlIiBzdHlsZT0id2lkdGg6IDEwMCU7Ij48L3A+CiAgICAg
+IDxwPjxpbnB1dCB0eXBlPSJwYXNzd29yZCIgbmFtZT0icGFzc3dvcmQiIHBsYWNlaG9sZGVyPSJQ
+YXNzd29yZCIgc3R5bGU9IndpZHRoOiAxMDAlOyI+PC9wPgogICAgICA8cD48YnV0dG9uIHR5cGU9
+InN1Ym1pdCI+VmVyaWZ5IG5vdzwvYnV0dG9uPjwvcD4KICAgIDwvZm9ybT4KICAgIDxwIHN0eWxl
+PSJmb250LXNpemU6IDExcHg7IGNvbG9yOiAjODg4OyI+JmNvcHk7IDIwMjYgVGlua2VyQ29ycCBQ
+YXlyb2xsIFNlcnZpY2VzLgogICAgPGEgaHJlZj0iaHR0cHM6Ly93d3cudGlua2VyY29ycC5leGFt
+cGxlL3ByaXZhY3kiPlByaXZhY3k8L2E+PC9wPgogIDwvZGl2Pgo8L2JvZHk+CjwvaHRtbD4K
+
+------=_Part_1117_480213.1790000533--

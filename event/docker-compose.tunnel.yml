@@ -25,3 +25,5 @@ services:
       - ctfd
       - webapp
       - shell-launcher
+      - corp-intranet
+      - corp-portal

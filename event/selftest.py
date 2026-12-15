@@ -1,5 +1,5 @@
 """
-Automated end-to-end check for all 23 challenge flags across all 5 categories.
+Automated end-to-end check for all 33 challenge flags across all 6 categories.
 Run after `./event.sh up`. Exits non-zero if anything is broken.
 """
 import base64
@@ -20,6 +20,8 @@ import zlib
 import urllib.error
 import urllib.request
 import urllib.parse
+
+import yaml
 
 WEB_BASE = "http://localhost:5000"
 CTFD_BASE = "http://localhost:8000"
@@ -55,6 +57,17 @@ EXPECTED = {
     "spy_hash": "flag{stapl3rsaurus}",
     "spy_loose_lips": "flag{g1t_n3v3r_f0rg3ts}",
     "spy_briefcase": "flag{d00r_numb3r_1s_n0t_4_p4ssw0rd}",
+    # Extras (board 25-28)
+    "blue_phish": "flag{tinkercorp-salary-check.example}",
+    "blue_night_watch": "flag{helpdesk_adm1n}",
+    "web_ch10": "flag{d0t_d0t_sl4sh_3sc4p3s_th3_f0ld3r}",
+    "web_ch11": "flag{w34k_s3cr3ts_f0rg3_b4dg3s}",
+    # Hard (board 29-33)
+    "hard_encoded": "flag{3nc0d3d_tw1c3_st1ll_c4ught}",
+    "hard_slow_leak": "flag{dns_1s_4_l34ky_p1p3}",
+    "hard_ecb": "flag{3cb_bl0cks_cut_4nd_p4st3d}",
+    "hard_race": "flag{tw0_r3qu3sts_0n3_v0uch3r}",
+    "hard_door": "flag{h4nd_r0ll3d_pr0t0c0l_p1ck3d}",
 }
 
 # The story lives only in the board's Operations section. None of these may
@@ -201,8 +214,8 @@ def main():
         )
     except Exception as e:
         check("shell launcher prompts login on non-CTFd cookie", False, str(e))
-    for port in (2121, 9200, 7331, 2100, 4444, 8080):
-        probe = http_probe if port == 8080 else None
+    for port in (2121, 9200, 7331, 2100, 4444, 8080, 5151):
+        probe = http_probe if port == 8080 else (b"probe!" if port == 5151 else None)
         check(f"recon port {port} reachable", wait_for_port(port, probe=probe))
     check("corp file share (10021) reachable", wait_for_port(10021))
     check("corp intranet (10080) reachable", wait_for_port(10080, probe=http_probe))
@@ -465,6 +478,252 @@ def main():
     except Exception as e:
         check("briefcase solvable", False, str(e))
 
+    print("\n=== Extras: Blue Team, File Clerk, Forged Badge ===")
+    import email as email_lib
+    import hmac
+
+    # Phish Tank: headers show the fake, the attachment holds the harvest site.
+    try:
+        raw_eml = download("payroll_update.eml")
+        host = EXPECTED["blue_phish"][len("flag{"):-1]
+        check("phish harvest host not readable in the raw email", host.encode() not in raw_eml)
+        msg = email_lib.message_from_bytes(raw_eml)
+        check("phish From domain is a lookalike", msg["From"].endswith("@tlnkercorp.example>"))
+        check("phish Reply-To differs from From", "quickmail.example" in msg["Reply-To"])
+        check("phish fails SPF and DMARC", "spf=fail" in msg["Authentication-Results"] and "dmarc=fail" in msg["Authentication-Results"])
+        parts = [p for p in msg.walk() if p.get_filename() == "Payroll_Verification.html"]
+        page = parts[0].get_payload(decode=True).decode() if parts else ""
+        actions = re.findall(r'<form[^>]*action="https://([^/"]+)/', page)
+        check("phish attachment form posts to the flag host", actions == [host], str(actions))
+        check("phish decoy links point at the real site", "https://www.tinkercorp.example/" in page)
+        sed_cmd = ("sed -n '/^Content-Disposition: attachment/,/^--/p' | grep -E '^[A-Za-z0-9+/=]+$' | base64 -d")
+        hinted = subprocess.run(["sh", "-c", sed_cmd], input=raw_eml, capture_output=True).stdout.decode()
+        check("phish hint 3 command decodes the attachment", f'action="https://{host}/' in hinted)
+        check("phish email carries no story", not any(w in raw_eml.decode() for w in STORY_WORDS + ("Divya",)))
+    except Exception as e:
+        check("phish tank solvable", False, str(e))
+
+    # Night Watch: brute force IP -> its successful logon -> account it created.
+    try:
+        events = [json.loads(l) for l in download("winlogon_events.jsonl").decode().splitlines()]
+        check("night watch log has a few hundred events", 250 <= len(events) <= 600, str(len(events)))
+        fails = {}
+        for e in events:
+            if e["EventID"] == 4625:
+                fails[e["IpAddress"]] = fails.get(e["IpAddress"], 0) + 1
+        top_ip = max(fails, key=fails.get)
+        check("night watch attacker has the most failed logons", not top_ip.startswith("10.") and fails[top_ip] > 3 * sorted(fails.values())[-2])
+        wins = [e for e in events if e["EventID"] == 4624 and e["IpAddress"] == top_ip]
+        check("night watch attacker gets in exactly once over RDP", len(wins) == 1 and wins[0]["LogonType"] == 10)
+        created = [e for e in events if e["EventID"] == 4720]
+        check("night watch has a decoy account creation", len(created) == 2)
+        made = [e["TargetUserName"] for e in created
+                if wins and e["SubjectUserName"] == wins[0]["TargetUserName"] and e["TimeCreated"] > wins[0]["TimeCreated"]]
+        check("night watch backdoor account is the flag", ["flag{%s}" % m for m in made] == [EXPECTED["blue_night_watch"]], str(made))
+        check("night watch grep hint matches the format", '"EventID": 4625' in download("winlogon_events.jsonl").decode())
+    except Exception as e:
+        check("night watch solvable", False, str(e))
+
+    # File Clerk: ../ escapes the public folder.
+    clerk, _ = http_get("/ch10")
+    check("ch10 lists public files", "changelog.txt" in clerk and EXPECTED["web_ch10"] not in clerk)
+    changelog, _ = http_get("/ch10/download?file=changelog.txt")
+    check("ch10 changelog names the private notes", "/srv/clerk/private/admin_notes.txt" in changelog)
+    try:
+        http_get("/ch10/download?file=admin_notes.txt")
+        check("ch10 notes not in the public folder", False)
+    except urllib.error.HTTPError as e:
+        check("ch10 notes not in the public folder", e.code == 404)
+    traversal, _ = http_get("/ch10/download?file=../private/admin_notes.txt")
+    check("ch10 path traversal flag", EXPECTED["web_ch10"] in traversal)
+    try:
+        http_get("/ch10/download?file=../../../../app/app.py")
+        check("ch10 never reads the real disk", False)
+    except urllib.error.HTTPError as e:
+        check("ch10 never reads the real disk", e.code == 404)
+
+    # Forged Badge: crack the HS256 secret with wordlist.txt, re-sign as admin.
+    try:
+        _, badge_headers = http_get("/ch11")
+        token = re.search(r"badge=([A-Za-z0-9_.-]+)", badge_headers.get("Set-Cookie", "")).group(1)
+        check("ch11 badge cookie is not HttpOnly", "HttpOnly" not in badge_headers.get("Set-Cookie", ""))
+
+        def b64e(data):
+            return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
+
+        def b64d(part):
+            return base64.urlsafe_b64decode(part + "=" * (-len(part) % 4))
+
+        h, p, sig = token.split(".")
+        check("ch11 visitor badge has role visitor", json.loads(b64d(p))["role"] == "visitor")
+        words = download("wordlist.txt").decode().split()
+        secret = [w for w in words if hmac.compare_digest(
+            hmac.new(w.encode(), f"{h}.{p}".encode(), hashlib.sha256).digest(), b64d(sig))]
+        check("ch11 secret is in wordlist.txt", len(secret) == 1)
+        starter = download("jwt_starter.py").decode()
+        check("ch11 starter has one blank", starter.count("____") == 1)
+        with tempfile.TemporaryDirectory() as tmp:
+            with open(os.path.join(tmp, "wordlist.txt"), "w") as f:
+                f.write("\n".join(words) + "\n")
+            with open(os.path.join(tmp, "solved.py"), "w") as f:
+                f.write(starter.replace("____", "word").replace('NEW_ROLE = "visitor"', 'NEW_ROLE = "admin"'))
+            out = subprocess.run([sys.executable, "-I", "solved.py", token], cwd=tmp, capture_output=True, text=True).stdout
+        forged = out.split()[-1] if out.split() else ""
+
+        def badge_page(value):
+            req = urllib.request.Request(WEB_BASE + "/ch11")
+            req.add_header("Cookie", "badge=" + value)
+            with urllib.request.urlopen(req, timeout=5) as r:
+                return r.read().decode()
+
+        check("ch11 visitor badge has no flag", EXPECTED["web_ch11"] not in badge_page(token))
+        check("ch11 starter forges an admin badge", EXPECTED["web_ch11"] in badge_page(forged), out.strip())
+        unsigned = b64e(b'{"alg":"none","typ":"JWT"}') + "." + b64e(b'{"role":"admin"}') + "."
+        check("ch11 rejects alg none", EXPECTED["web_ch11"] not in badge_page(unsigned))
+        edited = h + "." + b64e(b'{"role":"admin"}') + "." + sig
+        check("ch11 rejects an edited role with the old signature", EXPECTED["web_ch11"] not in badge_page(edited))
+    except Exception as e:
+        check("forged badge solvable", False, str(e))
+
+    print("\n=== Hard: Encoded Command, Slow Leak, Cut & Paste, Double Spend, Lockpick ===")
+    import gzip
+    import threading
+
+    # Encoded Command: Word -> hidden PowerShell -> UTF-16LE Base64 -> gzip Base64 -> flag.
+    try:
+        raw = download("sysmon_process.jsonl").decode()
+        check("encoded command flag not readable in the raw log", EXPECTED["hard_encoded"] not in raw)
+        procs = [json.loads(l) for l in raw.splitlines()]
+        from_word = [p for p in procs if p["ParentImage"].upper().endswith("WINWORD.EXE")]
+        check("encoded command: Word starts exactly one process", len(from_word) == 1)
+        enc = re.search(r"-enc ([A-Za-z0-9+/=]+)", from_word[0]["CommandLine"]).group(1)
+        stage1 = base64.b64decode(enc).decode("utf-16-le")
+        check("encoded command layer 1 is not the flag yet", EXPECTED["hard_encoded"] not in stage1 and "H4sI" in stage1)
+        stage2 = gzip.decompress(base64.b64decode(re.search(r"\$s='([^']+)'", stage1).group(1))).decode()
+        check("encoded command layer 2 holds the implant flag", f"'{EXPECTED['hard_encoded']}'" in stage2)
+        decoys = [p for p in procs if "-EncodedCommand" in p["CommandLine"]]
+        check("encoded command has harmless encoded decoys",
+              len(decoys) == 2 and all("Get-Service" in base64.b64decode(p["CommandLine"].split()[-1]).decode("utf-16-le") for p in decoys))
+        check("encoded command stage 2 is inert", "Invoke-" not in stage2 and "IEX" not in stage2)
+    except Exception as e:
+        check("encoded command solvable", False, str(e))
+
+    # Slow Leak: the hint's pipeline rebuilds the file.
+    try:
+        raw = download("dns_queries.log")
+        check("slow leak flag not readable in the raw log", EXPECTED["hard_slow_leak"].encode() not in raw)
+        pipeline = ("grep cdn-metrics | grep TXT | awk '{print $4}' | sort -u | cut -d. -f1 | cut -d- -f2 "
+                    "| tr -d '\\n' | tr a-z A-Z | base32 -d")
+        rebuilt = subprocess.run(["sh", "-c", pipeline], input=raw, capture_output=True).stdout.decode()
+        check("slow leak hint pipeline rebuilds the file", EXPECTED["hard_slow_leak"] in rebuilt and rebuilt.startswith("FILE "))
+        leak_lines = [l for l in raw.decode().splitlines() if ".t.cdn-metrics.example" in l]
+        check("slow leak comes from one client", len({l.split()[1] for l in leak_lines}) == 1)
+        seqs = [int(l.split()[3].split("-")[0]) for l in leak_lines]
+        check("slow leak chunks arrive out of order with repeats", seqs != sorted(seqs) and len(seqs) > len(set(seqs)))
+    except Exception as e:
+        check("slow leak solvable", False, str(e))
+
+    # Cut & Paste: two registrations, three blocks, admin.
+    def register_profile(name):
+        body = urllib.parse.urlencode({"name": name}).encode()
+        req = urllib.request.Request(WEB_BASE + "/ch12/register", data=body, method="POST")
+
+        class NoRedirect(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, *args, **kwargs):
+                return None
+
+        try:
+            urllib.request.build_opener(NoRedirect).open(req, timeout=5)
+        except urllib.error.HTTPError as e:
+            return bytes.fromhex(re.search(r"profile=([0-9a-f]+)", e.headers.get("Set-Cookie", "")).group(1))
+        raise RuntimeError("no redirect from /ch12/register")
+
+    def profile_page(cookie_hex):
+        req = urllib.request.Request(WEB_BASE + "/ch12", headers={"Cookie": "profile=" + cookie_hex})
+        with urllib.request.urlopen(req, timeout=5) as r:
+            return r.read().decode()
+
+    try:
+        guest = register_profile("A" * 12)
+        check("ch12 guest profile has no flag", EXPECTED["hard_ecb"] not in profile_page(guest.hex()))
+        same = register_profile("A" * 43)
+        check("ch12 is ECB (43 A's give two equal blocks)", same[16:32] == same[32:48])
+        admin_block = register_profile("B" * 11 + "admin" + "\x0b" * 11)[16:32]
+        check("ch12 cut and paste gives admin", EXPECTED["hard_ecb"] in profile_page((guest[:32] + admin_block).hex()))
+        check("ch12 names cannot inject fields", "role: <strong>guest" in profile_page(register_profile("x&role=admin").hex()))
+        check("ch12 rejects a garbage cookie", "Profile rejected" in profile_page("00" * 16))
+    except Exception as e:
+        check("cut and paste solvable", False, str(e))
+
+    # Double Spend: sequential redeem is refused, parallel redeems double up.
+    def wallet_post(wallet, path, data=None):
+        req = urllib.request.Request(WEB_BASE + path, data=urllib.parse.urlencode(data or {}).encode(),
+                                     headers={"Cookie": "wallet=" + wallet}, method="POST")
+        try:
+            with urllib.request.urlopen(req, timeout=10) as r:
+                return r.read().decode()
+        except urllib.error.HTTPError as e:
+            return e.read().decode()
+
+    try:
+        _, headers = http_get("/ch13")
+        wallet = re.search(r"wallet=([0-9a-f]{16})", headers.get("Set-Cookie", "")).group(1)
+        wallet_post(wallet, "/ch13/redeem", {"code": "WELCOME500"})
+        check("ch13 second redeem in a row is refused",
+              "already used" in wallet_post(wallet, "/ch13/redeem", {"code": "WELCOME500"}))
+        check("ch13 one voucher cannot buy the key", EXPECTED["hard_race"] not in wallet_post(wallet, "/ch13/buy"))
+        bought = False
+        for _attempt in range(3):
+            _, headers = http_get("/ch13")
+            wallet = re.search(r"wallet=([0-9a-f]{16})", headers.get("Set-Cookie", "")).group(1)
+            racers = [threading.Thread(target=wallet_post, args=(wallet, "/ch13/redeem", {"code": "WELCOME500"}))
+                      for _ in range(4)]
+            for t in racers:
+                t.start()
+            for t in racers:
+                t.join()
+            if EXPECTED["hard_race"] in wallet_post(wallet, "/ch13/buy"):
+                bought = True
+                break
+        check("ch13 racing redeems buys the key", bought)
+    except Exception as e:
+        check("double spend solvable", False, str(e))
+
+    # Lockpick: the capture decodes, and a hand-built session opens the server room.
+    def door_frame(cmd, seq, payload):
+        body = b"TD" + bytes([1, cmd, seq, len(payload)]) + payload
+        check_byte = 0
+        for b in body:
+            check_byte ^= b
+        return body + bytes([check_byte])
+
+    def door_read(sock):
+        data = b""
+        while len(data) < 6 or len(data) < 7 + data[5]:
+            chunk = sock.recv(512)
+            if not chunk:
+                break
+            data += chunk
+        return data
+
+    try:
+        capture = download("door_capture.txt").decode()
+        frames = [bytes.fromhex(l[3:]) for l in capture.splitlines() if l.startswith((">>", "<<"))]
+        check("lockpick capture frames all have valid checksums", frames and all(door_frame(f[3], f[4], f[6:-1]) == f for f in frames))
+        check("lockpick capture never opens the server room", b"server-room:open" not in b"".join(frames))
+        with socket.create_connection((HOST, 5151), timeout=5) as s:
+            s.sendall(door_frame(1, 1, b"selftest"))
+            token = door_read(s)[6:-1]
+            s.sendall(door_frame(3, 2, bytes(4) + b"server-room"))
+            check("lockpick rejects a wrong token", door_read(s)[3] == 0xEE)
+            s.sendall(door_frame(3, 3, token + b"server-room"))
+            check("lockpick opens the server room", EXPECTED["hard_door"].encode() in door_read(s))
+        with socket.create_connection((HOST, 5151), timeout=5) as s:
+            s.sendall(door_frame(1, 1, b"x")[:-1] + b"\x00")
+            check("lockpick rejects a bad checksum", b"bad checksum" in door_read(s))
+    except Exception as e:
+        check("lockpick solvable", False, str(e))
+
     print("\n=== Challenge board ===")
     board_base = "http://localhost:8001"
 
@@ -480,7 +739,7 @@ def main():
     try:
         with urllib.request.urlopen(board_base + "/", timeout=5) as r:
             board = r.read().decode()
-        check("board lists all 24 challenges", board.count('class="card"') == 24)
+        check("board lists all 33 challenges", board.count('class="card"') == 33)
         check("board index shows prepares-for badges", board.count('class="badge"') == 6)
         check("board index has no campaign story text", not any(w in board for w in STORY_WORDS))
         check("board accepts a correct flag", board_submit(1, EXPECTED["recon_diagnostics"]))
@@ -488,9 +747,13 @@ def main():
             (19, "spy_cipher", "The Agent&#39;s Cipher"), (20, "spy_redacted", "Redacted"),
             (21, "spy_logbook", "The Logbook"), (22, "spy_hash", "Crack the Hash"),
             (23, "spy_loose_lips", "Loose Lips"), (24, "spy_briefcase", "Locked Briefcase"),
+            (25, "blue_phish", "Phish Tank"), (26, "blue_night_watch", "Night Watch"),
+            (27, "web_ch10", "File Clerk"), (28, "web_ch11", "Forged Badge"),
+            (29, "hard_encoded", "Encoded Command"), (30, "hard_slow_leak", "Slow Leak"),
+            (31, "hard_ecb", "Cut &amp; Paste"), (32, "hard_race", "Double Spend"), (33, "hard_door", "Lockpick"),
         )
         for number, key, title in spy_board:
-            name = title.replace("&#39;", "'")
+            name = title.replace("&#39;", "'").replace("&amp;", "&")
             with urllib.request.urlopen(f"{board_base}/challenge/{number}", timeout=5) as r:
                 page = r.read().decode()
             check(f"board challenge {number} page is {name}", f"<h1>{title}</h1>" in page)
@@ -792,6 +1055,57 @@ def main():
             check("progress module is served", b"window.Progress" in r.read())
     except Exception as e:
         check("operations engine reachable", False, str(e))
+
+
+    print("\n=== Operations in CTFd (import plan) ===")
+    try:
+        sys.path.insert(0, os.path.join(BASE_DIR, "ctfd-import"))
+        sys.dont_write_bytecode = True
+        from import_ctfd import build_operation_challenges, render_description
+        with open(os.path.join(BASE_DIR, "ctfd-import", "operations.yml"), encoding="utf-8") as f:
+            plan = build_operation_challenges(yaml.safe_load(f))
+        with open(os.path.join(BASE_DIR, "ctfd-import", "challenges.yml"), encoding="utf-8") as f:
+            practice = yaml.safe_load(f)["challenges"]
+        stages = [c for c in plan if c["title"].startswith("Op ")]
+        check("import plan: 14 stages + 2 finals + 2 debriefs", len(stages) == 14 and len(plan) == 18)
+        check("import plan: stage flags match the corp host",
+              [c["flag"] for c in stages] == [f for flags in OP_FLAGS.values() for f in flags])
+        chain = all(plan[i]["requires"] == plan[i - 1]["title"] for i in range(1, len(plan))
+                    if "debrief" not in plan[i]["title"] and "debrief" not in plan[i - 1]["title"])
+        check("import plan: every stage unlocks only after the one before",
+              plan[0]["requires"] is None and chain)
+        set2_start = next(c for c in plan if c["title"].startswith("Op 3.1"))
+        check("import plan: Set 2 opens after the Set 1 final", set2_start["requires"] == "Set 1 final: Infiltration")
+        frags = re.findall(r"Fragment recovered:\*\* `([^`]+)`", "\n".join(c["description"] for c in plan))
+        check("import plan: all nine fragments shown once, in order",
+              frags == ["[1/4] THE", "[2/4] NEST", "[3/4] IS", "[4/4] OPEN",
+                        "[5/9] THIS", "[6/9] WAS", "[7/9] YOUR", "[8/9] ENTRY", "[9/9] TEST"], str(frags))
+        by_title = {c["title"]: c for c in plan}
+        f1, f2 = by_title["Set 1 final: Infiltration"], by_title["Set 2 final: Nightingale"]
+        check("import plan: finals take the phrase, any capitals",
+              f1["flag"] == "THE NEST IS OPEN" and f2["flag"] == "THIS WAS YOUR ENTRY TEST"
+              and f1["flag_data"] == f2["flag_data"] == "case_insensitive")
+        debrief = by_title["Set 2 debrief: Mission Complete"]
+        check("import plan: Set 2 debrief holds the twist ending",
+              "Blackbox was TinkerHub all along" in debrief["description"]
+              and debrief["requires"] == "Set 2 final: Nightingale")
+        check("import plan: no stage description leaks its own flag",
+              all(c["flag"] not in c["description"] for c in stages))
+        check("import plan: every stage has 3 hints", all(len(c["hints"]) == 3 for c in stages))
+        rendered = render_description("\n".join(c["description"] for c in plan), "192.0.2.7",
+                                      shell_url="https://ctf.example/shell/",
+                                      intranet_url="https://intra.example", nightingale_url="https://ng.example")
+        check("import plan: tunnel links replace the intranet, portal and terminal addresses",
+              "https://intra.example" in rendered and "https://ng.example" in rendered
+              and "https://ctf.example/shell/" in rendered
+              and ":10080" not in rendered.replace("10.10.10.14:10080", "")
+              and ":10090" not in rendered and "<SERVER_IP>" not in rendered)
+        check("import plan: browser-terminal lab addresses are given for nc and ssh",
+              "10.10.10.13" in rendered and "10.10.10.15" in rendered)
+        titles = [c["title"] for c in practice + plan]
+        check("import plan: challenge titles are unique", len(titles) == len(set(titles)))
+    except Exception as e:
+        check("Operations import plan builds", False, str(e))
 
     print("\n=== Summary ===")
     failed = [name for name, ok, _ in results if not ok]
